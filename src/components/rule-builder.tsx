@@ -19,6 +19,11 @@ import type { Command } from "@/client/use-workspace";
 import type { TokenSearchResult } from "@/client/token-search-types";
 import { isPriceFresh, money } from "@/client/format";
 import { parseFlowDraft } from "@/client/rule-draft";
+import { flowValidationHint } from "@/client/flow-feedback";
+import {
+  findOpenFlowPosition,
+  type FlowLayoutBlock,
+} from "@/client/flow-layout";
 import { decodeRuleTemplate, type RuleTemplate } from "@/client/rule-templates";
 import {
   templateToFlowGraph,
@@ -265,6 +270,7 @@ export function RuleBuilder({
     () => validateFlowStructure(flow.nodes, flow.edges),
     [flow],
   );
+  const validationHint = flowValidationHint(validation.reason, flow.nodes);
   const shareTemplate = useMemo(
     () => flowToRuleTemplate(flow, state.assets),
     [flow, state.assets],
@@ -313,9 +319,9 @@ export function RuleBuilder({
             item.type === "signal"
               ? asset?.symbol
               : item.type === "buy"
-                ? `${item.budgetUsdc || "Set budget"} USDC`
+                ? `${item.budgetUsdc || "Set budget"} USDC${inputs ? "" : " · Connect a condition"}`
                 : item.type === "sell"
-                  ? "Receive USDC"
+                  ? `Receive USDC${inputs ? "" : " · Connect a condition"}`
                   : item.type === "condition"
                     ? !source
                       ? "Connect a Signal"
@@ -441,10 +447,14 @@ export function RuleBuilder({
     });
   }
   const addNode = useCallback(
-    (kind: FlowNode["type"], position?: { x: number; y: number }) => {
+    (
+      kind: FlowNode["type"],
+      position?: { x: number; y: number },
+      layout?: readonly FlowLayoutBlock[],
+    ) => {
       const id = `${kind}-${crypto.randomUUID()}`;
       const prior = flow.nodes.find((item) => item.id === selected);
-      const point = position || {
+      const preferred = position || {
         x:
           (prior?.position?.x || 0) +
           (typeof window !== "undefined" && window.innerWidth <= 760 ? 0 : 292),
@@ -454,6 +464,15 @@ export function RuleBuilder({
             ? 172
             : flow.nodes.filter((item) => item.type === kind).length * 32),
       };
+      const occupied = flow.nodes.map((item) => {
+        const measured = layout?.find((block) => block.id === item.id);
+        return measured ? { ...item, ...measured } : item;
+      });
+      const point = findOpenFlowPosition(occupied, preferred);
+      if (!point) {
+        setError("Choose a different place for this block.");
+        return;
+      }
       const template =
         kind === "signal"
           ? { assetId: "bitcoin" }
@@ -510,7 +529,7 @@ export function RuleBuilder({
     const parsed = flowGraphSchema.safeParse(flow);
     if (!parsed.success) {
       setError(
-        validation.reason ||
+        validationHint ||
           "Complete the connections and settings before saving.",
       );
       return;
@@ -682,9 +701,7 @@ export function RuleBuilder({
           {flowRuleLabel(flow, state.assets)}
         </p>
       </div>
-      {!validation.valid && (
-        <p className="flow-draft-hint">{validation.reason}</p>
-      )}
+      {!validation.valid && <p className="flow-draft-hint">{validationHint}</p>}
       <details className="rule-test-disclosure">
         <summary>
           Test conditions

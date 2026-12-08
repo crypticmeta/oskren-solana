@@ -33,7 +33,9 @@ Next.js generates its route declarations before type checking. PostgreSQL integr
 
 The suite covers condition evaluation, graph validation, independent one-shot actions, reservations, exact amounts, stale observations, session isolation, wallet challenge/replay boundaries, token identity/program restrictions, search ranking, share links, cancellation, retries and fixture-driven Live policy/reconciliation.
 
-On 8 December 2026, public-repository preparation passed **489 tests across 41 files** with PostgreSQL integration enabled, generated route types, TypeScript and a production build. Public files were also reviewed for private operational data and scanned for secrets. These checks do not establish a mainnet transaction.
+On 8 December 2026, public-repository preparation passed **500 tests across 43 files** with PostgreSQL integration enabled, generated route types, TypeScript and a production build. Public files were also reviewed for private operational data and scanned for secrets. These checks do not establish a mainnet transaction.
+
+The same day's canvas review reproduced a Buy card covering an existing Condition, making the Condition's connectors appear to belong to Buy. The graph itself still contained Signal → Condition → Sell, and server validation rejected direct Signal → Buy or Buy → Sell connections. The repository fix places new cards outside existing measured bounds and labels disconnected actions without internal IDs. The Codex in-app browser verified that interaction locally on desktop and at 390px, including a valid shared Condition feeding Buy and Sell. This repository publication does not deploy that layout fix to the hosted app.
 
 ## Remaining acceptance work
 

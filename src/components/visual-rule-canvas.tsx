@@ -35,6 +35,7 @@ import {
   Undo2,
 } from "lucide-react";
 import { canConnectFlow, type FlowGraph, type FlowNode } from "@/core/flow";
+import type { FlowLayoutBlock } from "@/client/flow-layout";
 
 export type CanvasSnapshot = FlowGraph;
 export interface BlockSummary {
@@ -51,7 +52,11 @@ export interface VisualCanvasProps {
   onSelect: (id: string) => void;
   onEdit: (id: string) => void;
   onChange: (graph: FlowGraph) => void;
-  onAdd: (kind: FlowNode["type"], position?: { x: number; y: number }) => void;
+  onAdd: (
+    kind: FlowNode["type"],
+    position?: { x: number; y: number },
+    layout?: readonly FlowLayoutBlock[],
+  ) => void;
   onRemove: (ids: string[]) => void;
   onUndo: () => void;
   canUndo: boolean;
@@ -219,6 +224,20 @@ function CanvasEditor({
   }, [flow.edges, setEdges]);
   const initialized = useNodesInitialized();
   const api = useReactFlow<CanvasNode>();
+  const addBlock = (
+    kind: FlowNode["type"],
+    position?: { x: number; y: number },
+  ) =>
+    onAdd(
+      kind,
+      position,
+      api.getNodes().map((node) => ({
+        id: node.id,
+        position: node.position,
+        width: node.measured?.width,
+        height: node.measured?.height,
+      })),
+    );
   const fitFrame = useRef<number | undefined>(undefined);
   const fit = useCallback(
     (animate = false) => {
@@ -440,7 +459,7 @@ function CanvasEditor({
                         event.dataTransfer.effectAllowed = "copy";
                       }}
                       onClick={() => {
-                        onAdd(kind);
+                        addBlock(kind);
                         setAddOpen(false);
                       }}
                     >
@@ -493,7 +512,7 @@ function CanvasEditor({
               "application/oskren-flow-block",
             ) as FlowNode["type"];
             if (blockKinds.includes(kind)) {
-              onAdd(
+              addBlock(
                 kind,
                 api.screenToFlowPosition({
                   x: event.clientX,
