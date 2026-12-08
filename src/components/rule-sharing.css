@@ -1,0 +1,92 @@
+.shared-template-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 22px;
+  padding: 17px 20px;
+  margin-bottom: 20px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #f7faf3;
+  color: var(--ink);
+}
+.rule-image-button {
+  white-space: nowrap;
+}
+.rule-share-modal {
+  width: min(400px, calc(100vw - 32px));
+}
+.rule-share-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.rule-share-actions > button {
+  min-height: 44px;
+  padding: 10px;
+  font-size: 13px;
+}
+.rule-share-fallback {
+  margin-top: 18px;
+}
+.rule-share-fallback input {
+  width: 100%;
+}
+.rule-share-error {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.rule-image-spinner {
+  animation: rule-image-spin 1s linear infinite;
+}
+@keyframes rule-image-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rule-image-spinner {
+    animation: none;
+  }
+}
+.shared-template-banner > div:first-child {
+  min-width: 0;
+}
+.shared-template-banner strong {
+  font-size: 14px;
+}
+.shared-template-banner p {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--muted);
+  margin-top: 5px;
+  overflow-wrap: anywhere;
+}
+.shared-template-banner > button,
+.shared-template-actions {
+  flex-shrink: 0;
+}
+.shared-template-actions {
+  display: flex;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+@media (max-width: 1050px) {
+  .shared-template-banner {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+}
+@media (max-width: 760px) {
+  .shared-template-banner {
+    padding: 15px;
+  }
+  .shared-template-actions {
+    width: 100%;
+  }
+  .shared-template-actions > button {
+    flex: 1;
+    font-size: 12px;
+  }
+}

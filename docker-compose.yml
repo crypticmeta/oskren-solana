@@ -1,0 +1,19 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: exit-engine-postgres
+    environment:
+      POSTGRES_USER: exit_engine
+      POSTGRES_DB: exit_engine
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:55438:5432"
+    volumes:
+      - exit-engine-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U exit_engine -d exit_engine"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+volumes:
+  exit-engine-data:

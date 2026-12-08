@@ -1,0 +1,27 @@
+:root {
+  color-scheme: light;
+}
+
+.theme-toggle .theme-sun {
+  display: none;
+}
+:root[data-theme="dark"] .theme-toggle .theme-sun {
+  display: block;
+}
+:root[data-theme="dark"] .theme-toggle .theme-moon {
+  display: none;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #101410;
+  --surface: #191f19;
+  --ink: #edf2e9;
+  --muted: #b1bcac;
+  --border: #414d3d;
+  --primary: #a6c48e;
+  --primary-hover: #bfd7ab;
+  --selected: #2b3a25;
+  --danger: #ffb4a7;
+  --focus-ring: #b6d49b;
+}

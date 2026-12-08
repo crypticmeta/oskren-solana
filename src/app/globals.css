@@ -1,0 +1,171 @@
+@import "@fontsource-variable/geist";
+
+:root {
+  --background: #f7f8f6;
+  --surface: #fff;
+  --ink: #20251f;
+  --muted: #626760;
+  --border: #d5d9d2;
+  --primary: #496637;
+  --primary-hover: #3e572f;
+  --selected: #e9efe3;
+  --danger: #a1382e;
+  --radius: 9px;
+  --focus-ring: #496637;
+  font-family: "Geist Variable", Arial, sans-serif;
+  color: var(--ink);
+  background: var(--background);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+* {
+  box-sizing: border-box;
+}
+html {
+  scrollbar-gutter: stable;
+}
+body {
+  margin: 0;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+button,
+input,
+select {
+  font: inherit;
+}
+button,
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 10px 20px;
+  border: 1px solid var(--primary);
+  border-radius: 7px;
+  background: var(--primary);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 20px;
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+button:hover,
+.button:hover {
+  background: var(--primary-hover);
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+summary:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+.secondary {
+  background: #fff;
+  color: var(--ink);
+  border-color: var(--border);
+}
+.secondary:hover {
+  background: #f0f3ed;
+  border-color: #96a28c;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+h1 {
+  font-size: 46px;
+  line-height: 1.12;
+  letter-spacing: -1.8px;
+  font-weight: 650;
+}
+h2 {
+  font-size: 24px;
+  line-height: 1.25;
+  letter-spacing: -0.7px;
+  font-weight: 650;
+}
+h3 {
+  font-size: 17px;
+  line-height: 1.4;
+  font-weight: 650;
+}
+p {
+  font-size: 16px;
+  line-height: 1.55;
+}
+small {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+strong {
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *:before,
+  *:after {
+    scroll-behavior: auto !important;
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Text entry uses its own surface and baseline, without an outer focus ring.
+   Buttons, links, radios, checkboxes and range controls keep keyboard outlines. */
+:root
+  :is(
+    input:not([type="radio"]):not([type="checkbox"]):not([type="range"]),
+    select,
+    textarea
+  ):is(:hover, :focus) {
+  outline: none;
+  box-shadow: none;
+}
+:root
+  :is(
+    input:not([type="radio"]):not([type="checkbox"]):not([type="range"]),
+    select,
+    textarea
+  ):hover:not(:disabled) {
+  background: color-mix(in srgb, var(--surface) 96%, var(--ink));
+}
+:root
+  :is(
+    input:not([type="radio"]):not([type="checkbox"]):not([type="range"]),
+    select,
+    textarea
+  ):focus {
+  background: color-mix(in srgb, var(--surface) 70%, var(--selected));
+  border-bottom-color: var(--primary);
+}

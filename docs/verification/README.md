@@ -1,0 +1,45 @@
+# Verification and execution status
+
+**Live mode has not been tested end to end with a funded user wallet.** Its quote, signature, submission and reconciliation code is implemented; synthetic signatures and mocked provider/RPC responses do not establish a successful real swap.
+
+Demo uses real CoinGecko observations with simulated execution. An imported wallet balance is a snapshot used by the app; Demo never moves those tokens. Missing or stale market data stays unavailable instead of being replaced with a fictional price.
+
+## Evidence boundaries
+
+| Area                        | Status                                                                                                            |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Hosted app and landing page | Deployed at the public Oskren domains; availability is separate from Live execution                               |
+| Demo                        | Real-price simulated buys/sells were exercised during development                                                 |
+| Token discovery             | Public API search and canonical SOL/WSOL presentation checked in the in-app browser                               |
+| Rule editor                 | Drag/drop, modal edits, independent actions, themes and mobile layouts checked during development                 |
+| Live execution              | Implemented and fixture-tested; funded wallet end-to-end validation remains outstanding                           |
+| Wallet compatibility        | Extension discovery/UI and API boundaries checked; complete user-owned provider/device matrix remains outstanding |
+| Profitability               | No profitability claim or historical performance result                                                           |
+
+The [current screenshots](../screenshots/) were captured from the public site on 8 December 2026 using the Codex in-app browser. The workspace was disconnected, in Demo, with explicitly labeled sample holdings and simulated trades. Public token mint addresses are not wallet identifiers. No wallet connection, signing, activation or transaction occurred while capturing them.
+
+## Run checks locally
+
+Use the [setup instructions](../../README.md) with a local database and private `.env`, then run:
+
+```bash
+npx next typegen
+npm run typecheck
+npm test
+npm run build
+```
+
+Next.js generates its route declarations before type checking. PostgreSQL integration tests use temporary schemas and remove those schemas afterward. Use a development/test database, never a production database. Without a configured `DATABASE_URL`, database-dependent suites skip; a green non-database run is not full integration evidence.
+
+The suite covers condition evaluation, graph validation, independent one-shot actions, reservations, exact amounts, stale observations, session isolation, wallet challenge/replay boundaries, token identity/program restrictions, search ranking, share links, cancellation, retries and fixture-driven Live policy/reconciliation.
+
+On 8 December 2026, public-repository preparation passed **489 tests across 41 files** with PostgreSQL integration enabled, generated route types, TypeScript and a production build. Public files were also reviewed for private operational data and scanned for secrets. These checks do not establish a mainnet transaction.
+
+## Remaining acceptance work
+
+- Complete a real user-wallet connect/sign/import flow and its rejection/recovery states on the supported providers/devices.
+- Validate a small funded Buy and Sell through quote review, explicit wallet approval, chain confirmation and reconciled balances before calling Live execution tested.
+- Exercise real provider/RPC interruptions and unresolved-outcome recovery without replacement or duplicate submissions.
+- Validate sustained operational behavior and current third-party access limits for the intended deployment.
+
+See [the implemented Live contract](../live-execution.md) and [self-hosting](../deployment.md). The repository intentionally excludes historical private deployment records and obsolete milestone screenshots.

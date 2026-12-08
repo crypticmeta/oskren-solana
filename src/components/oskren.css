@@ -1,0 +1,129 @@
+.wordmark {
+  gap: 10px;
+  letter-spacing: -1px;
+}
+.oskren-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 5px;
+  flex: 0 0 44px;
+  background: #f9f7f2;
+  border: 1px solid #e6e2d8;
+  border-radius: 10px;
+}
+.oskren-mark img {
+  display: block;
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+}
+.execution-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--background);
+  flex-shrink: 0;
+}
+.execution-mode-switch button {
+  min-height: 36px;
+  min-width: 58px;
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--muted);
+  background: transparent;
+  font-size: 13px;
+  font-weight: 600;
+}
+.execution-mode-switch button:hover {
+  color: var(--ink);
+  background: var(--selected);
+}
+.execution-mode-switch button[aria-pressed="true"] {
+  color: var(--primary);
+  border-color: var(--border);
+  background: var(--surface);
+}
+.execution-mode-switch button.mode-live-selected {
+  color: #963f20;
+  border-color: #d7b19f;
+  background: #fff0e6;
+}
+.header-actions {
+  gap: 14px;
+}
+.header-actions > button:not(.theme-toggle) {
+  min-width: 134px;
+  white-space: nowrap;
+}
+
+@media (max-width: 1020px) {
+  .header-actions {
+    gap: 10px;
+  }
+  .breadcrumb {
+    gap: 9px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 760px) {
+  .wordmark {
+    gap: 9px;
+  }
+  .oskren-mark {
+    width: 36px;
+    height: 36px;
+    flex-basis: 36px;
+    padding: 3px;
+    border-radius: 8px;
+  }
+  .oskren-mark img {
+    width: 28px;
+    height: 28px;
+  }
+  .topbar {
+    height: auto;
+    min-height: 70px;
+    padding: 11px 20px;
+  }
+  .header-actions {
+    gap: 10px;
+    justify-content: flex-start;
+  }
+  .execution-mode-switch button {
+    min-width: 51px;
+    padding: 6px 9px;
+    font-size: 12px;
+  }
+  .header-actions > button:not(.theme-toggle) {
+    flex: 1;
+    min-width: 0;
+    min-height: 44px;
+    padding: 9px 11px;
+    margin-left: auto;
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+@media (max-width: 360px) {
+  .topbar {
+    padding-inline: 12px;
+  }
+  .header-actions {
+    gap: 7px;
+  }
+  .execution-mode-switch button {
+    min-width: 46px;
+    padding-inline: 7px;
+  }
+  .header-actions > button:not(.theme-toggle) {
+    padding-inline: 8px;
+  }
+}

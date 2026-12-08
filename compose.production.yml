@@ -1,0 +1,124 @@
+name: oskren-exit
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-app: &app
+  image: ${OSKREN_IMAGE:?Set OSKREN_IMAGE to the built release image}
+  env_file:
+    - ./runtime.env
+  environment:
+    NODE_ENV: production
+  init: true
+  restart: unless-stopped
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  networks:
+    - backend
+  logging: *logging
+
+services:
+  postgres:
+    image: postgres:17.11-alpine@sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b
+    user: postgres
+    environment:
+      POSTGRES_USER: oskren
+      POSTGRES_DB: oskren
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in runtime.env}
+    volumes:
+      - oskren-exit-data:/var/lib/postgresql/data
+    networks:
+      - backend
+    restart: unless-stopped
+    stop_grace_period: 60s
+    mem_limit: 512m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U oskren -d oskren"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    logging: *logging
+
+  migrate:
+    <<: *app
+    profiles:
+      - ops
+    command: ["node", "--import", "tsx", "src/server/migrate.ts"]
+    restart: "no"
+    mem_limit: 384m
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  worker:
+    <<: *app
+    command: ["node", "--import", "tsx", "src/worker/index.ts"]
+    stop_grace_period: 45s
+    mem_limit: 384m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - --input-type=module
+        - -e
+        - >-
+          import { Client } from 'pg';
+          const schema=process.env.DB_SCHEMA||'exit_engine';
+          if(!/^[a-z][a-z0-9_]{0,62}$/.test(schema))process.exit(1);
+          const client=new Client({connectionString:process.env.DATABASE_URL,connectionTimeoutMillis:4000});
+          try{await client.connect();const result=await client.query('SELECT last_seen_at,error FROM "'+schema+'"."worker_status" WHERE id=1');const row=result.rows[0];if(!row||row.error||Date.now()-new Date(row.last_seen_at).getTime()>15000)process.exitCode=1;}catch{process.exitCode=1;}finally{await client.end();}
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    logging: *logging
+
+  web:
+    <<: *app
+    ports:
+      - "127.0.0.1:3310:3000"
+    networks:
+      backend:
+      proxy:
+        aliases:
+          - oskren-exit-web
+    stop_grace_period: 180s
+    mem_limit: 1g
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://127.0.0.1:3000/api/health').then(response=>{if(!response.ok)process.exitCode=1;}).catch(()=>{process.exitCode=1;})
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+
+networks:
+  # Unpublished bridge: worker needs outbound provider/RPC access, so this is
+  # deliberately not internal:true. Only web joins the shared proxy network.
+  backend:
+    driver: bridge
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:?Set PROXY_NETWORK to your reverse-proxy Docker network}
+
+volumes:
+  oskren-exit-data:
+    name: oskren_exit_data

@@ -1,0 +1,45 @@
+:root {
+  --trade-buy-bg: #edf5e4;
+  --trade-buy-ink: #315b25;
+  --trade-buy-line: #72934d;
+  --trade-sell-bg: #fcebea;
+  --trade-sell-ink: #a12d25;
+  --trade-sell-line: #bd5148;
+}
+:root[data-theme="dark"] {
+  --trade-buy-bg: #233b20;
+  --trade-buy-ink: #b9dc9d;
+  --trade-buy-line: #8dbd69;
+  --trade-sell-bg: #401f1c;
+  --trade-sell-ink: #ffb5a9;
+  --trade-sell-line: #df8275;
+}
+.trade-action-entry {
+  color: var(--trade-buy-ink);
+  background: var(--trade-buy-bg);
+  border-color: var(--trade-buy-line);
+}
+.trade-action-exit {
+  color: var(--trade-sell-ink);
+  background: var(--trade-sell-bg);
+  border-color: var(--trade-sell-line);
+}
+.trade-action-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 650;
+}
+.trade-action-label > svg {
+  flex-shrink: 0;
+}
+.trade-action-card {
+  padding: 14px 16px;
+  border-width: 1px;
+  border-style: solid;
+  border-radius: 10px;
+}
+.trade-action-legs {
+  display: grid;
+  gap: 10px;
+}

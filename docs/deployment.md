@@ -1,0 +1,73 @@
+# Self-hosting Oskren
+
+The hosted application is [app.oskren.space](https://app.oskren.space), with the landing page at [oskren.space](https://oskren.space). Hosting availability is separate from execution validation: **Live mode has not been tested end to end with a funded wallet.** Demo uses real CoinGecko prices and simulated purchases/sales.
+
+For development, follow the [README](../README.md). The repository does not contain hosted credentials, database backups or private release records. Publishing this repository does not deploy changes to the hosted app.
+
+## Production services
+
+`compose.production.yml` separates PostgreSQL, migrations, the evaluator worker and the web application. The web container publishes only `127.0.0.1:3310`; the database is not published. An existing HTTPS reverse proxy must reach the web container through the configured Docker network. The application image runs as the unprivileged Node user.
+
+Requirements: Docker with Compose, an HTTPS hostname, a reverse proxy, a CoinGecko API key and a mainnet Solana RPC endpoint. Jupiter access must be available before attempting the implemented wallet-approved path. No application or infrastructure account is provisioned by these files.
+
+## Configuration
+
+```bash
+cp .env.example runtime.env
+chmod 600 runtime.env
+```
+
+Edit `runtime.env` locally:
+
+- Set independent random `POSTGRES_PASSWORD` and `SESSION_SECRET` values.
+- Set `DATABASE_URL` to `postgresql://oskren:<URL-encoded-password>@postgres:5432/oskren`, replacing the placeholder with the same database password, URL-encoded as necessary. These names match the production Compose service.
+- Set `APP_URL` to the exact public application origin, for example `https://app.example.com`. Wallet challenges, cookies and mutation-origin checks depend on it.
+- Configure server-side CoinGecko and RPC credentials; add `JUPITER_API_KEY` when required by your provider access. Never place them in `NEXT_PUBLIC_*` variables.
+- Add `OSKREN_IMAGE=oskren:local` and `PROXY_NETWORK=oskren-proxy`, or use your own image tag and existing reverse-proxy network name. `PROXY_NETWORK` is required; the configuration contains no private hosting-network name.
+
+Never commit `runtime.env` or paste its contents into an issue. Configure the reverse proxy for HTTPS and the same application origin. The included Oskren marketing links/metadata target the Oskren domains; adapt branding and marketing routing for a separate installation.
+
+## Build and start
+
+Create the proxy network only if it does not already exist, then attach your reverse proxy to it:
+
+```bash
+docker network create oskren-proxy
+```
+
+Build from the reviewed checkout and start the database:
+
+```bash
+docker build -t oskren:local .
+docker compose --env-file runtime.env -f compose.production.yml up -d postgres
+```
+
+Run the additive migration before starting application services:
+
+```bash
+docker compose --env-file runtime.env -f compose.production.yml --profile ops run --rm migrate
+```
+
+Start the worker before exposing the new web application:
+
+```bash
+docker compose --env-file runtime.env -f compose.production.yml up -d worker
+docker compose --env-file runtime.env -f compose.production.yml up -d web
+```
+
+Inspect service health and test the local upstream:
+
+```bash
+docker compose --env-file runtime.env -f compose.production.yml ps
+curl --fail http://127.0.0.1:3310/api/health
+```
+
+The health endpoint checks database/worker readiness. Confirm advancing price observations through the app as a separate provider check. Healthy containers do not establish successful wallet signing or funded settlement.
+
+## Updates and recovery
+
+Back up the database privately and verify the backup can be read before applying a release. Build and record an immutable image identity, run migrations, then replace the compatible worker before exposing web changes that create new plan types. Preserve schema additions and the graph-aware worker when rolling web code back.
+
+A production installation needs its own backup retention, secret management, TLS renewal and availability monitoring. Keep database/admin interfaces private. Do not expose a development server as the production upstream.
+
+For the implemented quote, signature, submission and reconciliation contracts, see [wallet-approved execution](live-execution.md). Current verification limits are in [verification](verification/README.md).

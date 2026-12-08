@@ -1,0 +1,714 @@
+"use client";
+
+import Link from "next/link";
+import {
+  ArrowRight,
+  ArrowDownLeft,
+  ArrowUpRight,
+  CheckCircle2,
+  ChevronRight,
+  Circle,
+  Clock,
+  Layers,
+  Pause,
+  Play,
+  Plus,
+  RotateCcw,
+  Radio,
+  TriangleAlert,
+  X,
+} from "lucide-react";
+import type { AppState, Plan } from "@/core/types";
+import { getAsset } from "@/core/registry";
+import { ruleLabel } from "@/core/rule-label";
+import { flowRuleLabel, type FlowGraph } from "@/core/flow";
+import { flowToRuleTemplate } from "@/client/flow-templates";
+import { usdcAmount } from "@/core/money";
+import type { Command } from "@/client/use-workspace";
+import { money, number, quantity, time } from "@/client/format";
+import { RuleShareButton } from "./rule-share-button";
+import { LiveExecution } from "./live-execution";
+import { AssetMark } from "./portfolio-view";
+import "./plan-views.css";
+import "./trade-actions.css";
+
+export function Status({ value }: { value: string }) {
+  const Icon = ["completed", "confirmed", "simulated"].includes(value)
+    ? CheckCircle2
+    : ["failed", "partial", "outcome_unknown"].includes(value)
+      ? TriangleAlert
+      : value === "paused"
+        ? Pause
+        : value === "cancelled"
+          ? X
+          : [
+                "active",
+                "processing",
+                "triggered",
+                "submitted",
+                "queued",
+              ].includes(value)
+            ? Radio
+            : Circle;
+  return (
+    <span className={`status status-${value} status-has-icon`}>
+      <Icon size={14} aria-hidden="true" />
+      {value.replaceAll("_", " ")}
+    </span>
+  );
+}
+
+export function FlowPlanActions({
+  flow,
+  state,
+  plan,
+}: {
+  flow: FlowGraph;
+  state: AppState;
+  plan?: Plan;
+}) {
+  return (
+    <div className="plan-token-actions flow-plan-actions">
+      {flow.nodes
+        .filter((node) => node.type === "buy" || node.type === "sell")
+        .map((node) => {
+          if (node.type !== "buy" && node.type !== "sell") return null;
+          const buy = node.type === "buy";
+          const runId = plan?.actionRunIds?.[node.id];
+          const run = runId
+            ? state.runs.find((item) => item.id === runId)
+            : undefined;
+          const evaluation = plan?.actionEvaluations?.[node.id];
+          return (
+            <div
+              key={node.id}
+              className={`plan-action trade-action-card trade-action-${buy ? "entry" : "exit"}`}
+            >
+              <strong className="trade-action-label">
+                {buy ? (
+                  <ArrowDownLeft size={16} aria-hidden="true" />
+                ) : (
+                  <ArrowUpRight size={16} aria-hidden="true" />
+                )}
+                {buy ? "Buy" : "Sell"}
+              </strong>
+              <div className="plan-target-tokens">
+                {node.assetIds.map((id) => {
+                  const token = state.assets.find((item) => item.id === id);
+                  return token ? (
+                    <span key={id}>
+                      <AssetMark asset={token} />
+                      <strong>{token.symbol}</strong>
+                    </span>
+                  ) : null;
+                })}
+              </div>
+              <p className="flow-action-amount">
+                {buy
+                  ? `${usdcAmount(node.budgetUsdc)} USDC${node.assetIds.length > 1 ? " · split equally" : ""}`
+                  : `${node.sellBps / 100}% of activation holdings → USDC`}
+              </p>
+              {plan && (
+                <div className="flow-action-state">
+                  {runId ? (
+                    <>
+                      <Status value={run?.status || "triggered"} />
+                      <Link
+                        href={`/activity#run-${runId}`}
+                        className="text-button"
+                      >
+                        View result
+                        <ArrowRight size={14} />
+                      </Link>
+                    </>
+                  ) : (
+                    <span>
+                      {plan.status === "draft"
+                        ? "Not activated"
+                        : plan.status === "cancelled"
+                          ? "Cancelled"
+                          : evaluation?.outcome === "unknown"
+                            ? "Waiting for prices"
+                            : plan.status === "paused"
+                              ? "Paused"
+                              : plan.status === "active"
+                                ? "Monitoring"
+                                : "Not triggered"}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+    </div>
+  );
+}
+
+export function PlansView({
+  state,
+  command,
+  busy,
+  activate,
+}: {
+  state: AppState;
+  command: (value: Command) => Promise<boolean>;
+  busy: boolean;
+  activate: (plan: Plan) => void;
+}) {
+  return (
+    <>
+      <div className="page-title">
+        <div>
+          <h1>Plans</h1>
+          <p>Manage your signals, conditions and trade actions.</p>
+        </div>
+        {!!state.plans.length && (
+          <Link href="/rules" className="button">
+            <Plus size={18} />
+            Build a rule
+          </Link>
+        )}
+      </div>
+      {!state.plans.length ? (
+        <section className="panel empty-state">
+          <Layers size={32} />
+          <h2>Your first plan starts with a signal</h2>
+          <p>Set a price condition, then choose what to buy or sell.</p>
+          <Link href="/rules" className="button">
+            Build a rule
+            <ArrowRight size={18} />
+          </Link>
+        </section>
+      ) : (
+        <div className="plan-list">
+          {[...state.plans]
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+            .map((plan) => {
+              const asset = state.assets.find(
+                (item) => item.id === plan.signalId,
+              )!;
+              const basket = state.baskets.find(
+                (item) => item.id === plan.basketId,
+              );
+              const entryBasket = state.baskets.find(
+                (item) => item.id === plan.entryBasketId,
+              );
+              const both = plan.direction === "both";
+              const actions = both
+                ? (["entry", "exit"] as const)
+                : ([plan.direction || "exit"] as const);
+              return (
+                <section className="panel plan-panel" key={plan.id}>
+                  <div className="section-heading">
+                    <div className="plan-title-group">
+                      {plan.flow ? (
+                        <Layers size={30} aria-hidden="true" />
+                      ) : (
+                        <AssetMark asset={asset} />
+                      )}
+                      <div className="plan-title-copy">
+                        <h2>
+                          {plan.flow
+                            ? flowRuleLabel(plan.flow, state.assets)
+                            : ruleLabel(
+                                plan,
+                                basket?.name || "saved basket",
+                                entryBasket?.name,
+                                state.assets,
+                              )}
+                        </h2>
+                        <p>
+                          {plan.executionMode === "wallet"
+                            ? "Live · wallet approval"
+                            : "Demo · simulated trades"}
+                        </p>
+                      </div>
+                    </div>
+                    <Status value={plan.status} />
+                  </div>
+                  {plan.flow ? (
+                    <FlowPlanActions
+                      flow={plan.flow}
+                      state={state}
+                      plan={plan}
+                    />
+                  ) : (
+                    <div className="plan-token-actions">
+                      {actions.map((direction) => {
+                        const entry = direction === "entry";
+                        const targetBasket =
+                          entry && both ? entryBasket : basket;
+                        const Icon = entry ? ArrowDownLeft : ArrowUpRight;
+                        return (
+                          <div
+                            key={direction}
+                            className={`plan-action trade-action-card trade-action-${direction}`}
+                          >
+                            <small className="trade-action-label">
+                              <Icon size={16} aria-hidden="true" />
+                              {entry ? "BUY" : "SELL"}
+                            </small>
+                            <div
+                              className="plan-target-tokens"
+                              aria-label={`${entry ? "Buy" : "Sell"} target tokens`}
+                            >
+                              {targetBasket?.assetIds.map((id) => {
+                                const token = state.assets.find(
+                                  (item) => item.id === id,
+                                );
+                                return token ? (
+                                  <span key={id}>
+                                    <AssetMark asset={token} />
+                                    <strong>{token.symbol}</strong>
+                                  </span>
+                                ) : null;
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <div className="plan-evaluation">
+                    <Clock size={16} />
+                    <span>
+                      {plan.lastEvaluation
+                        ? `${plan.lastEvaluation.reason} · ${time(plan.lastEvaluation.evaluatedAt)}`
+                        : plan.status === "draft"
+                          ? "Activate to begin monitoring."
+                          : "Waiting for the first evaluation."}
+                    </span>
+                  </div>
+                  {!!plan.allocations.length && (
+                    <details className="allocation-details">
+                      <summary className="plan-disclosure-summary">
+                        <span>
+                          Amounts fixed at activation ·{" "}
+                          {plan.allocations.length}{" "}
+                          {plan.allocations.length === 1 ? "swap" : "swaps"}
+                        </span>
+                        <ChevronRight size={16} aria-hidden="true" />
+                      </summary>
+                      {plan.allocations.map((allocation) => {
+                        const target = state.assets.find(
+                          (item) => item.id === allocation.assetId,
+                        )!;
+                        const entry =
+                          (allocation.direction || plan.direction) === "entry";
+                        return (
+                          <div
+                            key={`${allocation.actionNodeId || "legacy"}-${allocation.direction || plan.direction || "exit"}-${allocation.assetId}`}
+                          >
+                            <span
+                              className={`trade-action-label trade-action-${entry ? "entry" : "exit"}`}
+                            >
+                              {entry ? "Buy" : "Sell"} {target.symbol}
+                            </span>
+                            <span>
+                              {number(
+                                quantity(
+                                  allocation.saleAtomic,
+                                  entry ? 6 : target.decimals,
+                                ),
+                              )}{" "}
+                              {entry
+                                ? `USDC to buy ${target.symbol}`
+                                : "units to sell"}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </details>
+                  )}
+                  <div className="plan-actions">
+                    {plan.status === "draft" && (
+                      <button onClick={() => activate(plan)} disabled={busy}>
+                        <Play size={16} />
+                        {plan.executionMode === "wallet"
+                          ? "Activate live monitoring"
+                          : "Activate demo plan"}
+                      </button>
+                    )}
+                    {plan.status === "active" && (
+                      <button
+                        className="secondary"
+                        disabled={busy}
+                        onClick={() =>
+                          void command({ type: "pause", planId: plan.id })
+                        }
+                      >
+                        <Pause size={16} />
+                        Pause
+                      </button>
+                    )}
+                    {plan.status === "paused" && (
+                      <button
+                        disabled={busy}
+                        onClick={() =>
+                          void command({ type: "resume", planId: plan.id })
+                        }
+                      >
+                        <Play size={16} />
+                        Resume
+                      </button>
+                    )}
+                    {[
+                      "draft",
+                      "active",
+                      "paused",
+                      "triggered",
+                      "partial",
+                      "failed",
+                    ].includes(plan.status) && (
+                      <button
+                        className="text-button danger-text"
+                        disabled={busy}
+                        onClick={() =>
+                          void command({ type: "cancel", planId: plan.id })
+                        }
+                      >
+                        <X size={16} />
+                        Cancel plan
+                      </button>
+                    )}
+                    {plan.runId && !plan.flow && (
+                      <Link className="text-button" href="/activity">
+                        View result
+                        <ArrowRight size={16} />
+                      </Link>
+                    )}
+                    <RuleShareButton
+                      template={
+                        plan.flow
+                          ? flowToRuleTemplate(plan.flow, state.assets)
+                          : basket
+                            ? {
+                                version: both ? 4 : 3,
+                                ...(both && entryBasket
+                                  ? {
+                                      entryBasket: {
+                                        name: entryBasket.name,
+                                        assetIds: entryBasket.assetIds,
+                                      },
+                                    }
+                                  : {}),
+                                direction: plan.direction || "exit",
+                                ...(plan.direction === "entry" || both
+                                  ? { budgetUsdc: plan.budgetUsdc }
+                                  : {}),
+                                signalId: plan.signalId,
+                                operator: plan.operator,
+                                threshold: plan.threshold,
+                                sellBps: plan.sellBps,
+                                basket: {
+                                  name: basket.name,
+                                  assetIds: basket.assetIds,
+                                },
+                              }
+                            : null
+                      }
+                    />
+                  </div>
+                </section>
+              );
+            })}
+        </div>
+      )}
+    </>
+  );
+}
+
+export function ActivityView({
+  state,
+  command,
+  busy,
+  refresh,
+}: {
+  state: AppState;
+  command: (value: Command) => Promise<boolean>;
+  busy: boolean;
+  refresh: () => Promise<void>;
+}) {
+  return (
+    <>
+      <div className="page-title">
+        <div>
+          <h1>Activity</h1>
+          <p>Follow each trigger, approval and trade result.</p>
+        </div>
+      </div>
+      {!state.runs.length && !state.activity.length && (
+        <section className="panel empty-state">
+          <Clock size={32} />
+          <h2>A clear record of every decision</h2>
+          <p>Activate a rule to follow its condition and trade results.</p>
+          <Link href="/rules" className="button">
+            Build a rule
+            <ArrowRight size={18} />
+          </Link>
+        </section>
+      )}
+      {state.runs.some((run) => run.executionMode !== "wallet") && (
+        <p className="activity-demo-note">
+          Demo results use recorded prices and exclude fees, slippage and
+          network costs.
+        </p>
+      )}
+      <div className="plan-list">
+        {[...state.runs]
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+          .map((run) => {
+            const plan = state.plans.find((item) => item.id === run.planId);
+            return (
+              <section
+                className="panel run-panel"
+                key={run.id}
+                id={`run-${run.id}`}
+              >
+                <div className="section-heading">
+                  <div>
+                    <h2>
+                      {plan?.flow
+                        ? flowRunHeading(plan, run.actionNodeId, state.assets)
+                        : plan
+                          ? ruleLabel(
+                              plan,
+                              state.baskets.find(
+                                (basket) => basket.id === plan.basketId,
+                              )?.name || "saved basket",
+                              state.baskets.find(
+                                (basket) => basket.id === plan.entryBasketId,
+                              )?.name,
+                            )
+                          : "Portfolio trade"}
+                    </h2>
+                    <p>
+                      {time(run.createdAt)} ·{" "}
+                      {run.executionMode === "wallet" ? "Live" : "Demo"} ·{" "}
+                      {run.items.length}{" "}
+                      {run.items.length === 1 ? "swap" : "swaps"}
+                    </p>
+                  </div>
+                  <Status value={run.status} />
+                </div>
+                <p className="trigger-evidence">
+                  <strong>Why it triggered</strong>
+                  {run.trigger.reason}
+                  {run.trigger.observedPriceUsd && (
+                    <span>
+                      Trigger price {money(run.trigger.observedPriceUsd, true)}{" "}
+                      at {time(run.trigger.observedAt)}
+                    </span>
+                  )}
+                </p>
+                {run.executionMode === "wallet" ? (
+                  <>
+                    <LiveExecution state={state} run={run} refresh={refresh} />
+                    <details className="allocation-details">
+                      <summary className="plan-disclosure-summary">
+                        <span>Trigger price source</span>
+                        <ChevronRight size={16} aria-hidden="true" />
+                      </summary>
+                      <p>
+                        {run.dataSource === "live"
+                          ? "Live CoinGecko prices"
+                          : run.dataSource === "replay"
+                            ? "Earlier sample prices"
+                            : "Price history unavailable"}
+                      </p>
+                    </details>
+                  </>
+                ) : (
+                  <>
+                    <div className="table-scroll">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Token</th>
+                            <th>
+                              {run.direction === "both"
+                                ? "Input amount"
+                                : run.direction === "entry"
+                                  ? "USDC spent"
+                                  : "Quantity sold"}
+                            </th>
+                            <th>Result</th>
+                            <th className="numeric">
+                              {run.direction === "both"
+                                ? "Received"
+                                : run.direction === "entry"
+                                  ? "Tokens received"
+                                  : "USDC received"}
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {run.items.map((item) => {
+                            const asset = state.assets.find(
+                              (target) => target.id === item.assetId,
+                            )!;
+                            const entry =
+                              (item.direction || run.direction) === "entry";
+                            return (
+                              <tr key={item.id}>
+                                <td>
+                                  <strong
+                                    className={`trade-action-label trade-action-${entry ? "entry" : "exit"}`}
+                                  >
+                                    {entry ? "Buy" : "Sell"} {asset.symbol}
+                                  </strong>
+                                  <small>
+                                    {item.attempts.length}{" "}
+                                    {item.attempts.length === 1
+                                      ? "attempt"
+                                      : "attempts"}
+                                  </small>
+                                </td>
+                                <td>
+                                  {number(
+                                    quantity(
+                                      item.quantityAtomic,
+                                      entry ? 6 : asset.decimals,
+                                    ),
+                                  )}{" "}
+                                  {entry ? "USDC" : asset.symbol}
+                                </td>
+                                <td>
+                                  <Status value={item.status} />
+                                  {item.error && (
+                                    <small className="danger-text">
+                                      {item.error}
+                                    </small>
+                                  )}
+                                </td>
+                                <td className="numeric">
+                                  {entry
+                                    ? item.receivedAtomic
+                                      ? `${number(quantity(item.receivedAtomic, asset.decimals), asset.decimals)} ${asset.symbol}`
+                                      : "—"
+                                    : item.proceedsUsdcAtomic
+                                      ? `${number(quantity(item.proceedsUsdcAtomic, 6), 6)} USDC`
+                                      : "—"}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                    <details className="allocation-details pricing-evidence">
+                      <summary className="plan-disclosure-summary">
+                        <span>Prices and trade attempts</span>
+                        <ChevronRight size={16} aria-hidden="true" />
+                      </summary>
+                      <p>
+                        {run.dataSource === "live"
+                          ? "Live CoinGecko prices"
+                          : run.dataSource === "replay"
+                            ? "Earlier sample prices"
+                            : "Price history unavailable"}
+                      </p>
+                      {run.items.map((item) => {
+                        const asset = state.assets.find(
+                          (target) => target.id === item.assetId,
+                        )!;
+                        return (
+                          <section key={item.id} className="attempt-evidence">
+                            <h3
+                              className={`trade-action-label trade-action-${(item.direction || run.direction) === "entry" ? "entry" : "exit"}`}
+                            >
+                              {(item.direction || run.direction) === "entry"
+                                ? "Buy"
+                                : "Sell"}{" "}
+                              {asset.symbol}
+                            </h3>
+                            {item.attempts.map((attempt, index) => (
+                              <p key={`${attempt.at}-${index}`}>
+                                <strong>
+                                  Attempt {index + 1} · {attempt.outcome}
+                                </strong>
+                                <span>
+                                  {attempt.dataSource === "live"
+                                    ? "CoinGecko"
+                                    : attempt.dataSource === "replay"
+                                      ? "Sample prices"
+                                      : "Price history unavailable"}{" "}
+                                  · {time(attempt.at)}
+                                </span>
+                                {attempt.tokenPriceUsd && (
+                                  <span>
+                                    Token {money(attempt.tokenPriceUsd, true)}{" "}
+                                    at {time(attempt.tokenObservedAt)} · USDC{" "}
+                                    {money(attempt.usdcPriceUsd || "0", true)}{" "}
+                                    at {time(attempt.usdcObservedAt)}
+                                  </span>
+                                )}
+                                {attempt.reason && (
+                                  <span>{attempt.reason}</span>
+                                )}
+                              </p>
+                            ))}
+                          </section>
+                        );
+                      })}
+                    </details>
+                    <div className="run-footer">
+                      {["partial", "failed"].includes(run.status) &&
+                        !(
+                          run.dataSource === "replay" &&
+                          state.market.mode === "live"
+                        ) && (
+                          <button
+                            className="secondary"
+                            disabled={busy}
+                            onClick={() =>
+                              void command({ type: "retry", runId: run.id })
+                            }
+                          >
+                            <RotateCcw size={16} />
+                            Retry failed items
+                          </button>
+                        )}
+                    </div>
+                  </>
+                )}
+              </section>
+            );
+          })}
+      </div>
+      {!!state.activity.length && (
+        <details className="event-section activity-timeline">
+          <summary className="plan-disclosure-summary">
+            <span>All events · {state.activity.length}</span>
+            <ChevronRight size={16} aria-hidden="true" />
+          </summary>
+          <ol className="event-list">
+            {[...state.activity]
+              .sort((a, b) => b.at.localeCompare(a.at))
+              .map((event) => (
+                <li key={event.id}>
+                  <span className="event-dot" />
+                  <div>
+                    <p>{event.message}</p>
+                    <small>{time(event.at)}</small>
+                  </div>
+                </li>
+              ))}
+          </ol>
+        </details>
+      )}
+    </>
+  );
+}
+
+function flowRunHeading(
+  plan: Plan,
+  actionNodeId: string | undefined,
+  assets: AppState["assets"],
+) {
+  const node = plan.flow?.nodes.find((item) => item.id === actionNodeId);
+  if (node?.type === "buy" || node?.type === "sell")
+    return `${node.type === "buy" ? "Buy" : "Sell"} ${node.assetIds.map((id) => getAsset(id, assets)?.symbol || "token").join(" + ")}`;
+  return plan.flow ? flowRuleLabel(plan.flow, assets) : plan.name;
+}

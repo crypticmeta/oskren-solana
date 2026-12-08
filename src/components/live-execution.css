@@ -1,0 +1,178 @@
+.live-execution {
+  margin-top: 22px;
+}
+.live-item-list {
+  display: grid;
+}
+.live-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 19px 0;
+  border-bottom: 1px solid var(--border);
+}
+.live-item > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  min-width: 0;
+}
+.live-item small {
+  flex-basis: 100%;
+  line-height: 1.6;
+}
+.live-item .text-button {
+  font-size: 13px;
+}
+.live-item > button {
+  flex-shrink: 0;
+}
+.status-awaiting_approval {
+  background: #fff1d1;
+  color: #755217;
+}
+.status-submitted,
+.status-outcome_unknown {
+  background: #e9efff;
+  color: #344d87;
+}
+.status-confirmed {
+  background: #e6f2df;
+  color: #426337;
+}
+.swap-summary {
+  display: grid;
+  gap: 8px;
+  padding: 18px 0;
+}
+.swap-summary strong {
+  font-size: 22px;
+}
+.swap-summary span {
+  color: var(--muted);
+  font-size: 13px;
+}
+.quote-details {
+  margin: 10px 0 18px;
+}
+.quote-details > div {
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+.quote-details dt {
+  color: var(--muted);
+}
+.quote-details dd {
+  margin: 0;
+  text-align: right;
+  font-weight: 600;
+}
+.quote-mints {
+  font-size: 12px;
+  line-height: 1.7;
+  margin-bottom: 18px;
+  overflow-wrap: anywhere;
+}
+.quote-mints p {
+  margin-top: 7px;
+}
+.quote-mints summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  cursor: pointer;
+  list-style: none;
+}
+.quote-mints summary::-webkit-details-marker {
+  display: none;
+}
+.quote-mints summary::marker {
+  content: "";
+}
+.quote-mints summary > svg {
+  flex-shrink: 0;
+  transition: transform 160ms ease;
+}
+.quote-mints[open] summary > svg {
+  transform: rotate(180deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .quote-mints summary > svg {
+    transition: none;
+  }
+}
+[data-theme="dark"] .status-awaiting_approval {
+  background: #44381f;
+  color: #f4d69c;
+}
+[data-theme="dark"] .status-submitted,
+[data-theme="dark"] .status-outcome_unknown {
+  background: #25344f;
+  color: #bdcff4;
+}
+[data-theme="dark"] .status-confirmed {
+  background: #2b4125;
+  color: #c1d8b2;
+}
+@media (max-width: 600px) {
+  .live-item {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .live-item > button {
+    width: 100%;
+  }
+}
+.live-item.trade-action-entry,
+.live-item.trade-action-exit {
+  margin-top: 10px;
+  padding: 16px;
+  border: 1px solid;
+  border-radius: 10px;
+}
+.live-item > div > .trade-action-label {
+  flex-basis: 100%;
+}
+.live-item > div > strong {
+  overflow-wrap: anywhere;
+}
+.swap-summary > .trade-action-label {
+  color: inherit;
+}
+
+.live-item.trade-action-entry {
+  border-color: var(--trade-buy-line);
+}
+.live-item.trade-action-exit {
+  border-color: var(--trade-sell-line);
+}
+.live-approval-note {
+  margin-bottom: 12px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.approval-wallet-identity,
+.approval-wallet-identity > span {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.approval-wallet-identity {
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  font-size: 14px;
+}
+.approval-wallet-identity button {
+  min-height: 44px;
+}

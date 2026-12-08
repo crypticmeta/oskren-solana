@@ -1,0 +1,31 @@
+node_modules/
+.next/
+.env
+.env.*
+!.env.example
+runtime.env
+runtime.env.*
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+next-env.d.ts
+
+# Private credentials, database snapshots and local release artifacts.
+*.pem
+*.key
+*.p12
+*.pfx
+*.dump
+*.backup
+*.sql.gz
+*.tar.gz
+*.log
+.DS_Store
+
+# Internal design history and operational evidence stay local.
+docs/design/
+docs/long-tail-track-review.md
+docs/seo.md
+docs/verification/wallet-picker/
+docs/verification/*.jpg
