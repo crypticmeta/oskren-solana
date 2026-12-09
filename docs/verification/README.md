@@ -39,6 +39,14 @@ The same day's canvas review reproduced a Buy card covering an existing Conditio
 
 The canvas fix was deployed to [app.oskren.space](https://app.oskren.space/rules) on **8 December 2026**, as release `20261208T044130Z-3f4ac8cfc337`, from application commit `eb0742b`. Public in-app browser checks passed at 1280px and 390px with no block overlap or horizontal page overflow. All **20 sampled rollout checks** passed; independent checks confirmed healthy services and preserved database/runtime settings. Existing draft positions are retained: use **Arrange blocks** once for a draft that already contains overlapping cards. No funded wallet execution was tested during deployment.
 
+## Saved-plan editing — 9 December 2026
+
+Implemented draft updates in the existing canvas, confirmed stopping of unstarted monitoring, and **Edit copy** for plans with execution history. Server checks enforce ownership, draft-only updates and configuration revisions. Editing preserves the original execution mode and never restarts monitoring automatically. Revision conflicts retain local edits, with explicit confirmation before loading the latest saved version.
+
+Local verification passed **553 tests across 46 files**, with PostgreSQL integration enabled, generated route types, TypeScript and formatting checks. Coverage includes concurrent saves, worker/edit races, stale activation reviews, reservation release and rollback, execution-history guards, full graph restoration, legacy basket versions, original mode and isolated recovery keys.
+
+The Codex in-app browser verified copying a completed Demo plan, updating a draft without changing its identity, reload recovery, retaining unsaved work during a revision conflict, explicit replacement with the latest saved version, and cancelling edits. A simulated monitoring plan required confirmation before returning to a draft; cancelling that edit did not restart it. The editor and block controls were checked at desktop width and a 390px emulated viewport, along with unavailable-plan recovery. Production release verification is pending. No wallet connection, signature or funded execution occurred.
+
 ## Remaining acceptance work
 
 - Complete a real user-wallet connect/sign/import flow and its rejection/recovery states on the supported providers/devices.

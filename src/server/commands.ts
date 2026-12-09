@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import Decimal from "decimal.js";
+import type { PoolClient } from "pg";
 import {
   ruleLabel,
   allocatePlan,
@@ -15,6 +16,7 @@ import {
   releaseAllocations,
   reserveAllocations,
   type AppState,
+  type Plan,
 } from "../core";
 import { createInitialState, lockedState, readState } from "./session";
 import { table } from "./db";
@@ -29,7 +31,7 @@ import {
   requireWalletExecution,
 } from "./live-policy";
 
-import { flowGraphSchema, flowRuleLabel } from "../core/flow";
+import { flowGraphSchema, flowRuleLabel, type FlowGraph } from "../core/flow";
 import {
   allocateFlow,
   checkedFlow,
@@ -39,11 +41,31 @@ import {
 } from "./flow-plan";
 
 const id = z.string().min(1).max(100);
+const editRevision = z
+  .number()
+  .int()
+  .min(0)
+  .max(Number.MAX_SAFE_INTEGER - 1);
 export const commandSchema = z.discriminatedUnion("type", [
   z
     .object({
       type: z.literal("loadTokens"),
       assetIds: z.array(assetIdSchema).min(1).max(500),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("beginPlanEdit"),
+      planId: id,
+      expectedRevision: editRevision,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("updateFlowPlan"),
+      planId: id,
+      expectedRevision: editRevision,
+      flow: flowGraphSchema,
     })
     .strict(),
   z
@@ -66,7 +88,14 @@ export const commandSchema = z.discriminatedUnion("type", [
     .omit({ basketVersion: true })
     .extend({ type: z.literal("createPlan") })
     .strict(),
-  ...(["activate", "pause", "resume", "cancel"] as const).map((type) =>
+  z
+    .object({
+      type: z.literal("activate"),
+      planId: id,
+      expectedRevision: editRevision.optional(),
+    })
+    .strict(),
+  ...(["pause", "resume", "cancel"] as const).map((type) =>
     z.object({ type: z.literal(type), planId: id }).strict(),
   ),
   z.object({ type: z.literal("retry"), runId: id }).strict(),
@@ -107,6 +136,100 @@ export function hasUnsettled(state: AppState, except?: string) {
       p.id !== except &&
       ["active", "paused", "triggered", "partial", "failed"].includes(p.status),
   );
+}
+
+async function validatedFlow(
+  state: AppState,
+  input: FlowGraph,
+  db: PoolClient,
+) {
+  const flow = checkedFlow(input);
+  const referenced = flow.nodes.flatMap((node) =>
+    node.type === "signal"
+      ? [node.assetId]
+      : node.type === "buy" || node.type === "sell"
+        ? node.assetIds
+        : [],
+  );
+  await mergeCatalogAssets(state, referenced, db);
+  for (const node of flow.nodes) {
+    if (node.type === "signal" && !getAsset(node.assetId, state.assets))
+      throw new AppError(
+        400,
+        "Select the signal token before saving this flow.",
+      );
+    if (
+      (node.type === "buy" || node.type === "sell") &&
+      node.assetIds.some((assetId) => !getAsset(assetId, state.assets)?.canSell)
+    )
+      throw new AppError(
+        400,
+        "A selected token is not available for trading yet.",
+      );
+  }
+  return flow;
+}
+
+function flowPlanFields(state: AppState, flow: FlowGraph, planId: string) {
+  const condition = flow.nodes.find((node) => node.type === "condition")!;
+  const signal = flow.nodes.find((node) => node.type === "signal")!;
+  if (condition.type !== "condition" || signal.type !== "signal")
+    throw new AppError(400, "A flow needs a signal and condition.");
+  const actions = flowActions(flow);
+  const buy = actions.find((node) => node.type === "buy");
+  const sell = actions.find((node) => node.type === "sell");
+  return {
+    flow,
+    name: flowRuleLabel(flow, state.assets),
+    signalId: signal.assetId,
+    operator: condition.operator,
+    threshold: condition.threshold,
+    direction:
+      buy && sell
+        ? ("both" as const)
+        : buy
+          ? ("entry" as const)
+          : ("exit" as const),
+    basketId: `flow:${planId}`,
+    basketVersion: 1,
+    sellBps: sell?.type === "sell" ? sell.sellBps : (5000 as const),
+    ...(buy?.type === "buy" ? { budgetUsdc: buy.budgetUsdc } : {}),
+  };
+}
+
+function requireUnstartedPlan(state: AppState, plan: Plan) {
+  if (
+    plan.runId ||
+    Object.keys(plan.actionRunIds || {}).length ||
+    state.runs.some((run) => run.planId === plan.id)
+  )
+    throw new AppError(
+      409,
+      "This plan has already started trading. Edit a copy to keep its trade history unchanged.",
+    );
+}
+
+function requireEditRevision(plan: Plan, expected: number) {
+  const revision = plan.revision ?? 0;
+  if (
+    !Number.isSafeInteger(revision) ||
+    revision < 0 ||
+    revision >= Number.MAX_SAFE_INTEGER ||
+    revision !== expected
+  )
+    throw new AppError(
+      409,
+      "This plan changed in another tab. Reload its latest settings before saving.",
+    );
+  return revision;
+}
+
+function clearPlanMonitoring(plan: Plan) {
+  delete plan.activatedAt;
+  delete plan.lastEvaluation;
+  delete plan.actionEvaluations;
+  delete plan.actionRunIds;
+  delete plan.runId;
 }
 
 export async function command(sessionId: string, input: unknown) {
@@ -222,56 +345,13 @@ export async function command(sessionId: string, input: unknown) {
     if (cmd.type === "createFlowPlan") {
       if (state.plans.length >= 40)
         throw new AppError(409, "This workspace supports up to 40 plans.");
-      const flow = checkedFlow(cmd.flow);
-      const referenced = flow.nodes.flatMap((node) =>
-        node.type === "signal"
-          ? [node.assetId]
-          : node.type === "buy" || node.type === "sell"
-            ? node.assetIds
-            : [],
-      );
-      await mergeCatalogAssets(state, referenced, db);
-      for (const node of flow.nodes) {
-        if (node.type === "signal" && !getAsset(node.assetId, state.assets))
-          throw new AppError(
-            400,
-            "Select the signal token before saving this flow.",
-          );
-        if (
-          (node.type === "buy" || node.type === "sell") &&
-          node.assetIds.some((id) => !getAsset(id, state.assets)?.canSell)
-        )
-          throw new AppError(
-            400,
-            "A selected token is not available for trading yet.",
-          );
-      }
-      const condition = flow.nodes.find((node) => node.type === "condition")!;
-      const signal = flow.nodes.find((node) => node.type === "signal")!;
-      if (condition.type !== "condition" || signal.type !== "signal")
-        throw new AppError(400, "A flow needs a signal and condition.");
-      const actions = flowActions(flow);
-      const buy = actions.find((node) => node.type === "buy");
-      const sell = actions.find((node) => node.type === "sell");
+      const flow = await validatedFlow(state, cmd.flow, db);
       const planId = randomUUID();
       const plan = {
         id: planId,
-        flow,
-        name: flowRuleLabel(flow, state.assets),
+        ...flowPlanFields(state, flow, planId),
         executionMode: cmd.executionMode,
-        signalId: signal.assetId,
-        operator: condition.operator,
-        threshold: condition.threshold,
-        direction:
-          buy && sell
-            ? ("both" as const)
-            : buy
-              ? ("entry" as const)
-              : ("exit" as const),
-        basketId: `flow:${planId}`,
-        basketVersion: 1,
-        sellBps: sell?.type === "sell" ? sell.sellBps : (5000 as const),
-        ...(buy?.type === "buy" ? { budgetUsdc: buy.budgetUsdc } : {}),
+        revision: 0,
         status: "draft" as const,
         createdAt: now,
         updatedAt: now,
@@ -499,9 +579,78 @@ export async function command(sessionId: string, input: unknown) {
     }
     const plan = state.plans.find((p) => p.id === cmd.planId);
     if (!plan) throw new AppError(404, "Plan not found.");
+    if (cmd.type === "beginPlanEdit" || cmd.type === "updateFlowPlan") {
+      const revision = requireEditRevision(plan, cmd.expectedRevision);
+      requireUnstartedPlan(state, plan);
+      if (cmd.type === "beginPlanEdit") {
+        if (plan.status === "draft") {
+          if (plan.allocations.length)
+            throw new AppError(
+              409,
+              "This draft still has reserved inputs. Resolve them before editing.",
+            );
+          return;
+        }
+        if (plan.status !== "active" && plan.status !== "paused")
+          throw new AppError(
+            409,
+            "Only a draft or untriggered monitoring plan can be edited. Edit a copy instead.",
+          );
+        if (plan.allocations.length && !state.portfolio)
+          throw new AppError(
+            409,
+            "The portfolio is unavailable. Your reserved inputs are unchanged.",
+          );
+        if (plan.allocations.length)
+          state.portfolio = releaseAllocations(
+            state.portfolio!,
+            plan.allocations,
+          );
+        plan.allocations = [];
+        plan.status = "draft";
+        clearPlanMonitoring(plan);
+        plan.revision = revision + 1;
+        plan.updatedAt = now;
+        event(
+          state,
+          "plan.editing",
+          `Stopped monitoring “${plan.name}” for editing. Its reserved inputs were released.`,
+          { planId: plan.id },
+        );
+        return;
+      }
+      if (plan.status !== "draft" || plan.allocations.length)
+        throw new AppError(
+          409,
+          "Stop monitoring before saving changes to this plan.",
+        );
+      const flow = await validatedFlow(state, cmd.flow, db);
+      // A saved edit is still a draft. Activation independently revalidates and reserves new inputs.
+      clearPlanMonitoring(plan);
+      delete plan.budgetUsdc;
+      delete plan.entryBasketId;
+      delete plan.entryBasketVersion;
+      Object.assign(plan, flowPlanFields(state, flow, plan.id));
+      plan.revision = revision + 1;
+      plan.updatedAt = now;
+      event(
+        state,
+        "plan.updated",
+        `Updated “${plan.name}”. Activate the draft when you are ready.`,
+        { planId: plan.id },
+      );
+      return;
+    }
     if (cmd.type === "activate") {
       if (plan.status !== "draft")
         throw new AppError(409, "Only a draft plan can be activated.");
+      if (cmd.expectedRevision !== undefined)
+        requireEditRevision(plan, cmd.expectedRevision);
+      else if ((plan.revision ?? 0) !== 0)
+        throw new AppError(
+          409,
+          "Reload this plan and review its updated settings before activating it.",
+        );
       if (hasUnsettled(state, plan.id))
         throw new AppError(
           409,

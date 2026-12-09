@@ -94,6 +94,8 @@ export interface Plan extends Condition {
   entryBasketVersion?: number;
   budgetUsdc?: string;
   executionMode?: ExecutionMode;
+  /** User configuration revision; market evaluations do not change it. Legacy plans start at zero. */
+  revision?: number;
   id: string;
   name: string;
   basketId: string;

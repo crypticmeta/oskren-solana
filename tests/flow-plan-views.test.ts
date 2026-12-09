@@ -93,6 +93,7 @@ describe("authoritative graph presentation", () => {
           command,
           busy: false,
           activate: () => {},
+          edit: () => {},
         }),
       );
       const title = html.match(/<h2>(.*?)<\/h2>/)?.[1];
@@ -118,6 +119,7 @@ describe("authoritative graph presentation", () => {
         command,
         busy: false,
         activate: () => {},
+        edit: () => {},
       }),
     );
     expect(
@@ -159,6 +161,7 @@ describe("authoritative graph presentation", () => {
         command,
         busy: false,
         activate: () => {},
+        edit: () => {},
       }),
     );
     expect(html.match(/href="\/activity#run-run-buy"/g)).toHaveLength(1);

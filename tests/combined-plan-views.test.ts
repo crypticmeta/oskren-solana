@@ -96,6 +96,7 @@ describe("combined plan direction presentation", () => {
         command,
         busy: false,
         activate: () => {},
+        edit: () => {},
       }),
     );
     expect(html).toContain("Buy BONK with 1 USDC");
@@ -143,6 +144,7 @@ describe("focused operational hierarchy", () => {
         command,
         busy: false,
         activate: () => {},
+        edit: () => {},
       }),
     );
     expect(html).toContain("<h1>Plans</h1>");

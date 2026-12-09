@@ -42,6 +42,14 @@ Each action follows only its connected conditions and triggers once. One branch 
 
 Demo fills use observed token/USD and USDC/USD prices, rounded to token atomic units. They **exclude routing, liquidity constraints, fees, slippage, price impact and network costs**. They are not executable quotes or predictions of real trading performance. Missing or stale prices block the affected evaluation or fill rather than being replaced with invented prices.
 
+## Edit a saved plan
+
+Open **Plans** and choose **Edit** to change a draft in the canvas. **Save changes** updates that plan; **Cancel** leaves its saved settings unchanged. Its original Demo or Live mode is preserved.
+
+An active or paused plan can be edited only before any action has started. Confirm **Stop monitoring and edit** to release its reservations and return it to a draft. Saving or cancelling does not restart monitoring; activate the draft separately when ready.
+
+Plans with execution history offer **Edit copy**, which creates a new draft and preserves the original plan and results. If another tab changes a plan while you edit, saving is blocked and your unsaved canvas stays in this browser. **Load latest** asks before replacing those edits with the saved version.
+
 ## Screenshots
 
 Public UI captured on 8 December 2026. The workspace screenshots show Demo mode with sample holdings and simulated execution; displayed prices are observations from that capture, not current quotes.

@@ -610,3 +610,19 @@
 .flow-library-group .palette-block > svg {
   flex-shrink: 0;
 }
+
+.plan-edit-banner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  background: var(--surface);
+  border-radius: 12px;
+  font-size: 13px;
+}
+.plan-edit-banner span {
+  color: var(--muted);
+  flex: 1 1 240px;
+}

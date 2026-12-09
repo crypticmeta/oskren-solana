@@ -1,10 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import dynamic from "next/dynamic";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, Check, Circle, Trash2 } from "lucide-react";
-import type { AppState } from "@/core/types";
+import type { AppState, Plan } from "@/core/types";
 import {
   canConnectFlow,
   evaluateFlow,
@@ -18,6 +25,16 @@ import { positiveDecimalSchema } from "@/core/validation";
 import type { Command } from "@/client/use-workspace";
 import type { TokenSearchResult } from "@/client/token-search-types";
 import { isPriceFresh, money } from "@/client/format";
+import {
+  canEditPlan,
+  planEditIndexKey,
+  planEditStorageKey,
+  planRevision,
+  planExecutionMode,
+  parsePlanEditIntent,
+  planToEditableFlow,
+  type PlanEditKind,
+} from "@/client/plan-edit";
 import { parseFlowDraft } from "@/client/rule-draft";
 import { flowValidationHint } from "@/client/flow-feedback";
 import {
@@ -118,13 +135,7 @@ function compactNames(ids: string[], state: AppState) {
     .join(" + ");
 }
 
-export function RuleBuilder({
-  state,
-  command,
-  busy,
-  executionMode = "paper",
-  newBasket,
-}: {
+interface BuilderProps {
   state: AppState;
   command: (
     value: Command,
@@ -133,26 +144,146 @@ export function RuleBuilder({
   busy: boolean;
   executionMode?: "paper" | "wallet";
   newBasket?: () => void;
+}
+export function RuleBuilder(props: BuilderProps) {
+  return (
+    <Suspense fallback={<CanvasSkeleton />}>
+      <RuleBuilderRoute {...props} />
+    </Suspense>
+  );
+}
+function RuleBuilderRoute(props: BuilderProps) {
+  const params = useSearchParams();
+  const intent = parsePlanEditIntent(params);
+  const router = useRouter();
+  const [reloadVersion, setReloadVersion] = useState(0);
+  if (!intent)
+    return <RuleBuilderEditor key={`new:${props.state.ownerId}`} {...props} />;
+  const plan =
+    intent !== "invalid"
+      ? props.state.plans.find((item) => item.id === intent.id)
+      : undefined;
+  let flow: FlowGraph | undefined;
+  let failure = "This plan is no longer available in this workspace.";
+  if (plan) {
+    try {
+      flow = planToEditableFlow(plan, props.state.baskets);
+    } catch (error) {
+      failure =
+        error instanceof Error
+          ? error.message
+          : "This plan could not be opened.";
+    }
+  }
+  if (intent === "invalid" || !plan || !flow)
+    return (
+      <section className="panel empty-state">
+        <h1>Unable to open plan</h1>
+        <p>{intent === "invalid" ? "This edit link is invalid." : failure}</p>
+        <button onClick={() => router.push("/plans")}>Back to Plans</button>
+      </section>
+    );
+  return (
+    <RuleBuilderEditor
+      key={`${props.state.ownerId}:${intent.kind}:${plan.id}:${reloadVersion}`}
+      {...props}
+      sourcePlan={plan}
+      sourceFlow={flow}
+      editKind={intent.kind}
+      reloadLatest={() => setReloadVersion((version) => version + 1)}
+    />
+  );
+}
+function RuleBuilderEditor({
+  state,
+  command,
+  busy,
+  executionMode = "paper",
+  newBasket,
+  sourcePlan,
+  sourceFlow,
+  editKind,
+  reloadLatest,
+}: BuilderProps & {
+  sourcePlan?: Plan;
+  sourceFlow?: FlowGraph;
+  editKind?: PlanEditKind;
+  reloadLatest?: () => void;
 }) {
   const router = useRouter();
-  const storageKey = `exit-engine:visual-rule:v1:${state.ownerId}`;
   const [initial] = useState(() => {
-    const template = readShared();
+    const indexKey =
+      sourcePlan && editKind
+        ? planEditIndexKey(state.ownerId, editKind, sourcePlan.id)
+        : null;
+    let revision = sourcePlan ? planRevision(sourcePlan) : 0;
     let stored: ReturnType<typeof parseFlowDraft> = null;
+    let storageKey = `exit-engine:visual-rule:v1:${state.ownerId}`;
     try {
-      stored = parseFlowDraft(
-        sessionStorage.getItem(storageKey),
-        state.baskets,
-      );
+      if (sourcePlan && editKind && indexKey) {
+        const previous = sessionStorage.getItem(indexKey);
+        const recoveredRevision =
+          previous !== null ? Number(previous) : revision;
+        if (Number.isSafeInteger(recoveredRevision) && recoveredRevision >= 0) {
+          const recovered = parseFlowDraft(
+            sessionStorage.getItem(
+              planEditStorageKey(
+                state.ownerId,
+                editKind,
+                sourcePlan.id,
+                recoveredRevision,
+              ),
+            ),
+          );
+          if (recovered) {
+            revision = recoveredRevision;
+            stored = recovered;
+          }
+        }
+        storageKey = planEditStorageKey(
+          state.ownerId,
+          editKind,
+          sourcePlan.id,
+          revision,
+        );
+      } else
+        stored = parseFlowDraft(
+          sessionStorage.getItem(storageKey),
+          state.baskets,
+        );
     } catch {}
+    const template = sourcePlan ? null : readShared();
     return {
       flow:
         stored?.flow ||
+        sourceFlow ||
         (template ? templateToFlowGraph(template) : defaultFlow(state)),
       pending: stored && template ? template : null,
       shared: !stored && !!template,
+      revision,
+      storageKey,
+      indexKey,
+      executionMode: sourcePlan ? planExecutionMode(sourcePlan) : executionMode,
     };
   });
+  const storageKey = initial.storageKey;
+  const editorMode = sourcePlan ? initial.executionMode : executionMode;
+  const stale =
+    !!sourcePlan &&
+    editKind === "edit" &&
+    (planRevision(sourcePlan) !== initial.revision ||
+      sourcePlan.status !== "draft" ||
+      !canEditPlan(sourcePlan, state.runs));
+  const clearDraft = () => {
+    try {
+      sessionStorage.removeItem(storageKey);
+      if (
+        initial.indexKey &&
+        sessionStorage.getItem(initial.indexKey) === String(initial.revision)
+      )
+        sessionStorage.removeItem(initial.indexKey);
+    } catch {}
+  };
   const [flow, setFlow] = useState<FlowGraph>(initial.flow);
   const [pendingTemplate, setPendingTemplate] = useState<RuleTemplate | null>(
     initial.pending,
@@ -168,6 +299,7 @@ export function RuleBuilder({
   editingRef.current = editing;
   const tokenSelectionGeneration = useRef(0);
   const [error, setError] = useState("");
+  const [confirmReload, setConfirmReload] = useState(false);
   const [lastRemoved, setLastRemoved] = useState<FlowGraph | null>(null);
   const [testPrices, setTestPrices] = useState<Record<string, string>>({});
   const saved = useRef(false);
@@ -221,10 +353,12 @@ export function RuleBuilder({
     if (saved.current) return;
     try {
       sessionStorage.setItem(storageKey, JSON.stringify({ version: 2, flow }));
+      if (initial.indexKey)
+        sessionStorage.setItem(initial.indexKey, String(initial.revision));
     } catch {}
   }, [flow, storageKey]);
   useEffect(() => {
-    if (autoPriced.current) return;
+    if (sourcePlan || autoPriced.current) return;
     const fresh = isPriceFresh(
       state.prices.bitcoin,
       state.market.maxObservationAgeSeconds,
@@ -243,6 +377,7 @@ export function RuleBuilder({
     }));
   }, [state.prices, state.market.maxObservationAgeSeconds]);
   useEffect(() => {
+    if (sourcePlan) return;
     const receive = () => {
       const template = readShared();
       if (template) setPendingTemplate(template);
@@ -526,6 +661,7 @@ export function RuleBuilder({
     [flow, updateFlow],
   );
   async function save() {
+    if (stale || busy) return;
     const parsed = flowGraphSchema.safeParse(flow);
     if (!parsed.success) {
       setError(
@@ -536,16 +672,23 @@ export function RuleBuilder({
     }
     setError("");
     if (
-      await command({
-        type: "createFlowPlan",
-        flow: parsed.data,
-        executionMode,
-      })
+      await command(
+        sourcePlan && editKind === "edit"
+          ? {
+              type: "updateFlowPlan",
+              planId: sourcePlan.id,
+              expectedRevision: initial.revision,
+              flow: parsed.data,
+            }
+          : {
+              type: "createFlowPlan",
+              flow: parsed.data,
+              executionMode: editorMode,
+            },
+      )
     ) {
       saved.current = true;
-      try {
-        sessionStorage.removeItem(storageKey);
-      } catch {}
+      clearDraft();
       router.push("/plans");
     }
   }
@@ -601,16 +744,93 @@ export function RuleBuilder({
           <button
             type="button"
             aria-label={
-              executionMode === "wallet" ? "Save Live draft" : "Save Demo draft"
+              sourcePlan && editKind === "edit"
+                ? "Save changes"
+                : editorMode === "wallet"
+                  ? "Save Live draft"
+                  : "Save Demo draft"
             }
-            disabled={busy}
+            disabled={busy || stale}
             onClick={() => void save()}
           >
-            {busy ? "Saving…" : "Save draft"}
+            {busy
+              ? "Saving…"
+              : sourcePlan && editKind === "edit"
+                ? "Save changes"
+                : "Save draft"}
           </button>
+          {sourcePlan && (
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={() => {
+                saved.current = true;
+                clearDraft();
+                router.push("/plans");
+              }}
+            >
+              Cancel
+            </button>
+          )}
           <RuleShareButton template={shareTemplate} disabled={busy} iconOnly />
         </div>
       </div>
+      {sourcePlan && (
+        <div className="plan-edit-banner" role="status">
+          <strong>
+            {editKind === "copy" ? "Editing a copy" : "Editing plan"} ·{" "}
+            {editorMode === "wallet" ? "Live" : "Demo"}
+          </strong>
+          <span>
+            {stale
+              ? "This plan changed or started elsewhere. Your edits are kept in this browser. Cancel discards them."
+              : editKind === "copy"
+                ? "Saving creates a new draft. The original plan stays unchanged."
+                : "Changes stay a draft until you activate the plan again."}
+          </span>
+          {stale &&
+            sourcePlan.status === "draft" &&
+            canEditPlan(sourcePlan, state.runs) && (
+              <button
+                className="secondary"
+                onClick={() => setConfirmReload(true)}
+              >
+                Load latest
+              </button>
+            )}
+          {stale && (
+            <button className="secondary" onClick={() => router.push("/plans")}>
+              Back to Plans
+            </button>
+          )}
+        </div>
+      )}
+      {confirmReload && (
+        <Modal
+          title="Replace your unsaved edits?"
+          onClose={() => setConfirmReload(false)}
+        >
+          <p>The latest saved version will replace this canvas.</p>
+          <div className="inline-actions">
+            <button
+              onClick={() => {
+                saved.current = true;
+                clearDraft();
+                reloadLatest?.();
+              }}
+            >
+              Load latest
+            </button>
+            <button
+              className="secondary"
+              onClick={() => setConfirmReload(false)}
+            >
+              Keep editing
+            </button>
+          </div>
+        </Modal>
+      )}
       {pendingTemplate && (
         <section
           className="shared-template-banner"
@@ -689,7 +909,7 @@ export function RuleBuilder({
       )}
       <p className="builder-data-context">
         {shared ? "Shared draft · Not activated · " : ""}
-        {executionMode === "wallet"
+        {editorMode === "wallet"
           ? "Live · Wallet approval for each swap"
           : state.portfolio?.source === "replay"
             ? "Sample holdings · Simulated trades"

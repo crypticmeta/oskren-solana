@@ -16,6 +16,7 @@ import {
   SlidersHorizontal,
   Wallet,
 } from "lucide-react";
+import { canEditPlan, planEditHref, planRevision } from "@/client/plan-edit";
 import type { AppState, Plan } from "@/core/types";
 import { useWorkspace, jsonRequest } from "@/client/use-workspace";
 import {
@@ -122,6 +123,9 @@ export function Workspace({ view }: { view: View }) {
     "basket" | "wallet" | "source" | "settings" | "reset" | null
   >(null);
   const [activation, setActivation] = useState<Plan | null>(null);
+  const [planEditConfirmation, setPlanEditConfirmation] = useState<Plan | null>(
+    null,
+  );
   const [basketName, setBasketName] = useState("");
   const [selectedAssets, setSelectedAssets] = useState<string[]>([]);
   const [wallets, setWallets] = useState<WalletDescriptor[]>([]);
@@ -852,6 +856,15 @@ export function Workspace({ view }: { view: View }) {
                   command={command}
                   busy={busy}
                   activate={setActivation}
+                  edit={(plan) => {
+                    if (!canEditPlan(plan, state.runs)) {
+                      router.push(planEditHref("copy", plan.id));
+                      return;
+                    }
+                    if (plan.status === "draft")
+                      router.push(planEditHref("edit", plan.id));
+                    else setPlanEditConfirmation(plan);
+                  }}
                 />
               )}
               {view === "activity" && (
@@ -1057,6 +1070,46 @@ export function Workspace({ view }: { view: View }) {
           />
         </Modal>
       )}
+      {planEditConfirmation && state && (
+        <Modal
+          title="Stop monitoring to edit?"
+          error={error}
+          preventClose={busy}
+          onClose={() => setPlanEditConfirmation(null)}
+        >
+          <p>
+            Monitoring will stop and reserved amounts will be released. This
+            plan returns to a draft until you activate it again.
+          </p>
+          <div className="inline-actions">
+            <button
+              disabled={busy}
+              onClick={async () => {
+                const plan = planEditConfirmation;
+                if (
+                  await command({
+                    type: "beginPlanEdit",
+                    planId: plan.id,
+                    expectedRevision: planRevision(plan),
+                  })
+                ) {
+                  setPlanEditConfirmation(null);
+                  router.push(planEditHref("edit", plan.id));
+                }
+              }}
+            >
+              {busy ? "Stopping…" : "Stop monitoring and edit"}
+            </button>
+            <button
+              className="secondary"
+              disabled={busy}
+              onClick={() => setPlanEditConfirmation(null)}
+            >
+              Keep monitoring
+            </button>
+          </div>
+        </Modal>
+      )}
       {activation && state && (
         <Modal
           title={
@@ -1197,7 +1250,13 @@ export function Workspace({ view }: { view: View }) {
             <button
               disabled={busy}
               onClick={async () => {
-                if (await command({ type: "activate", planId: activation.id }))
+                if (
+                  await command({
+                    type: "activate",
+                    planId: activation.id,
+                    expectedRevision: planRevision(activation),
+                  })
+                )
                   setActivation(null);
               }}
             >

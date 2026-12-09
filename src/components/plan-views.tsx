@@ -11,6 +11,8 @@ import {
   Clock,
   Layers,
   Pause,
+  Pencil,
+  Copy,
   Play,
   Plus,
   RotateCcw,
@@ -22,6 +24,7 @@ import type { AppState, Plan } from "@/core/types";
 import { getAsset } from "@/core/registry";
 import { ruleLabel } from "@/core/rule-label";
 import { flowRuleLabel, type FlowGraph } from "@/core/flow";
+import { canEditPlan, planEditHref } from "@/client/plan-edit";
 import { flowToRuleTemplate } from "@/client/flow-templates";
 import { usdcAmount } from "@/core/money";
 import type { Command } from "@/client/use-workspace";
@@ -150,11 +153,13 @@ export function PlansView({
   command,
   busy,
   activate,
+  edit,
 }: {
   state: AppState;
   command: (value: Command) => Promise<boolean>;
   busy: boolean;
   activate: (plan: Plan) => void;
+  edit: (plan: Plan) => void;
 }) {
   return (
     <>
@@ -322,6 +327,24 @@ export function PlansView({
                     </details>
                   )}
                   <div className="plan-actions">
+                    {canEditPlan(plan, state.runs) ? (
+                      <button
+                        className="secondary"
+                        disabled={busy}
+                        onClick={() => edit(plan)}
+                      >
+                        <Pencil size={16} />
+                        Edit
+                      </button>
+                    ) : (
+                      <Link
+                        className="button secondary"
+                        href={planEditHref("copy", plan.id)}
+                      >
+                        <Copy size={16} />
+                        Edit copy
+                      </Link>
+                    )}
                     {plan.status === "draft" && (
                       <button onClick={() => activate(plan)} disabled={busy}>
                         <Play size={16} />

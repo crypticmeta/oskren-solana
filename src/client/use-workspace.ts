@@ -26,6 +26,13 @@ export type Command =
       flow: FlowGraph;
       executionMode: "paper" | "wallet";
     }
+  | { type: "beginPlanEdit"; planId: string; expectedRevision: number }
+  | {
+      type: "updateFlowPlan";
+      planId: string;
+      expectedRevision: number;
+      flow: FlowGraph;
+    }
   | { type: "createBasket"; name: string; assetIds: string[] }
   | {
       type: "createPlan";
@@ -41,7 +48,8 @@ export type Command =
       budgetUsdc?: string;
       executionMode?: "paper" | "wallet";
     }
-  | { type: "activate" | "pause" | "resume" | "cancel"; planId: string }
+  | { type: "activate"; planId: string; expectedRevision?: number }
+  | { type: "pause" | "resume" | "cancel"; planId: string }
   | { type: "retry"; runId: string }
   | { type: "reset" }
   | { type: "replayTick"; scenario: "calm" | "trigger" | "recover" | "partial" }
