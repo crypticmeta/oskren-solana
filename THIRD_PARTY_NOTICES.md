@@ -41,3 +41,11 @@ Source: https://github.com/googlefonts/atkinson-hyperlegible-next
 
 The self-hosted font files in `public/fonts/` use the SIL Open Font License 1.1.
 The complete notice and license are included in `public/fonts/OFL.txt`.
+
+
+## Geist Variable
+
+Copyright 2024 The Geist Project Authors.
+Source: https://github.com/vercel/geist-font
+
+The self-hosted Geist font is supplied by `@fontsource-variable/geist` under the SIL Open Font License 1.1. Its complete notice and license are included in the installed package at `node_modules/@fontsource-variable/geist/LICENSE`, which is retained in the application image. The font files are unmodified.

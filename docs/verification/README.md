@@ -67,6 +67,18 @@ Demo onboarding now leads with the wallet-free sample rule; introductory setting
 
 All **564 tests across 49 files**, TypeScript, formatting and the production image build passed. All **20 sampled availability checks**, **17 independent production checks** and **7 public content/asset checks** passed. Public browser checks verified the sample CTA, readable blocks, invalid-budget recovery and Activity tables fitting their 301px mobile content area. A controlled slow-save test used only a local Demo draft. No production plan was saved or activated and no wallet signature or funded trade was performed. Physical touch devices and Safari remain untested.
 
+## Clean SaaS redesign release
+
+Deployed on **10 December 2026** to [oskren.space](https://oskren.space) and [app.oskren.space](https://app.oskren.space), as release `20261210T165957Z-3e0b5ea509d3`, from application commit `5192734`.
+
+The landing page, Portfolio, Rules, Plans and Activity use the new Geist/neutral/cobalt design system. The desktop canvas, intermediate compact navigation and phone block summaries share the same controls and modes. Plans and Activity add search/status/mode filters and expandable records. Portfolio basket allocations have token labels and partial-value states. Wallet connection has one shared header action. The original orca artwork is unchanged.
+
+All **564 tests across 49 files**, TypeScript, formatting and the production image build passed. The release image was built from the committed source and verified by content fingerprint after import. A fresh database backup was catalog-validated before rollout. All **20 sampled rollout availability checks**, **17 independent production checks** and **49 public content/asset checks** passed. Both hostnames serve the exact release and the bundled Geist fonts. The database container, runtime settings, production Compose/proxy configuration and all 28 unrelated running services were preserved; the temporary stage was removed.
+
+Public browser verification passed all five routes at 1440px and 390px with no document overflow or page errors. It confirmed Geist, one wallet-connect control on Portfolio, the neutral dark canvas and matching 100 USDC/50% Demo-link settings after changing the landing controls.
+
+No production plan was saved or activated, and no wallet signature or funded trade was performed during deployment verification. Physical touch devices, Safari and funded settlement remain outside these checks.
+
 ## Remaining acceptance work
 
 - Complete a real user-wallet connect/sign/import flow and its rejection/recovery states on the supported providers/devices.
