@@ -19,6 +19,8 @@ function token(id: string): LandingToken {
 
 /** Validate example settings on the server; the interactive island only receives strings. */
 export function landingExamples(): LandingExampleProps {
+  const signal = token("solana");
+  const thresholdUsd = "200";
   const base = {
     version: 3 as const,
     signalId: "bitcoin",
@@ -38,7 +40,7 @@ export function landingExamples(): LandingExampleProps {
     ]),
   ) as LandingExampleProps["exitLinks"];
   const combinedLinks = Object.fromEntries(
-    ["25", "100", "250"].map((budgetUsdc) => [
+    ["25", "50", "100", "250"].map((budgetUsdc) => [
       budgetUsdc,
       Object.fromEntries(
         ([2500, 5000, 10000] as const).map((sellBps) => [
@@ -46,11 +48,14 @@ export function landingExamples(): LandingExampleProps {
           `${DEMO_RULE_URL}#rule=${encodeRuleTemplate({
             ...base,
             version: 4,
+            signalId: signal.id,
+            operator: "gte",
+            threshold: thresholdUsd,
             direction: "both",
             budgetUsdc,
             sellBps,
-            basket: { name: "JUP", assetIds: ["jupiter-exchange-solana"] },
-            entryBasket: { name: "BONK", assetIds: ["bonk"] },
+            basket: { name: "BONK", assetIds: ["bonk"] },
+            entryBasket: { name: "JUP", assetIds: ["jupiter-exchange-solana"] },
           })}`,
         ]),
       ),
@@ -58,9 +63,10 @@ export function landingExamples(): LandingExampleProps {
   ) as LandingExampleProps["combinedLinks"];
   return {
     combinedLinks,
-    combinedSellToken: token("jupiter-exchange-solana"),
-    signal: token("bitcoin"),
-    buyToken: token("bonk"),
+    combinedSellToken: token("bonk"),
+    signal,
+    thresholdUsd,
+    buyToken: token("jupiter-exchange-solana"),
     exitTokens: [
       token("jupiter-exchange-solana"),
       token("bonk"),

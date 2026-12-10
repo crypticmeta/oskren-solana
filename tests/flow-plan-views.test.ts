@@ -5,6 +5,7 @@ import bs58 from "bs58";
 import { createReplayState, type Plan } from "../src/core";
 import { PlansView, ActivityView } from "../src/components/plan-views";
 import { LandingRuleExample } from "../src/components/landing-rule-example";
+import { LandingPage } from "../src/components/landing-page";
 import { landingExamples } from "../src/server/landing-examples";
 import { templateToFlowGraph } from "../src/client/flow-templates";
 import * as flowTemplates from "../src/client/flow-templates";
@@ -180,17 +181,47 @@ describe("authoritative graph presentation", () => {
     expect(activity).toContain("Connected condition met");
     expect(activity).not.toContain("saved basket");
   });
-  it("keeps a fixed illustrative Buy/Sell branch without action-mode tabs", () => {
+  it("presents the illustrative Solana/JUP/BONK rule as simulated Demo settings without activating it", () => {
     const html = renderToStaticMarkup(
       createElement(LandingRuleExample, landingExamples()),
     );
     expect(html).not.toContain("Example trade action");
-    expect(html).not.toContain("landing-example-tabs");
-    expect(html).toContain("landing-action-branches is-combined");
-    expect(html).toContain("Illustrative price");
-    expect(html).toContain("Buy uses existing USDC");
-    expect(html).toContain("Example USDC budget");
-    expect(html).toContain("Example percentage to sell");
-    expect(html).toContain("Try this rule in Demo");
+    expect(html).toContain("Illustrative rule");
+    expect(html).toContain("Edit Solana signal in Demo");
+    expect(html).toContain("Price ≥ $200");
+    expect(html).toContain("when Solana is at or above 200 US dollars");
+    expect(html).not.toContain("Bitcoin");
+    expect(html).toContain("Real market data. Simulated Demo trades.");
+    expect(html).toContain('aria-label="Example Buy budget in USDC"');
+    expect(html).toContain('aria-label="Example percentage of BONK to sell"');
+    expect(html).toContain('<option value="50" selected="">50 USDC</option>');
+    expect(html).toContain('<option value="2500" selected="">25%</option>');
+    expect(html).toContain("buy JUP with 50 USDC and sell 25% of BONK");
+    expect(html).toContain("Actions run independently.");
+    expect(html).toContain(
+      "Try Demo opens these settings without activating them.",
+    );
+
+    const demoLinks = [...html.matchAll(/href="([^"]+)"/g)]
+      .map((match) => new URL(match[1]))
+      .filter((url) => url.hash.startsWith("#rule="));
+    expect(demoLinks.length).toBeGreaterThan(0);
+    for (const url of demoLinks) {
+      expect(url.searchParams.get("mode")).toBe("demo");
+      expect(
+        decodeRuleTemplate(new URLSearchParams(url.hash.slice(1)).get("rule")),
+      ).toMatchObject({
+        signalId: "solana",
+        operator: "gte",
+        threshold: "200",
+        budgetUsdc: "50",
+        sellBps: 2500,
+        basket: { assetIds: ["bonk"] },
+        entryBasket: { assetIds: ["jupiter-exchange-solana"] },
+      });
+    }
+
+    const page = renderToStaticMarkup(createElement(LandingPage));
+    expect(page).toContain("Buy uses existing USDC, not Sell proceeds.");
   });
 });

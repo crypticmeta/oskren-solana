@@ -344,25 +344,31 @@ function CanvasEditor({
       document.removeEventListener("keydown", escape);
     };
   }, [addOpen]);
-  const displayEdges = useMemo(
-    () =>
-      edges.map((edge) => ({
+  const displayEdges = useMemo(() => {
+    const kinds = new Map(flow.nodes.map((node) => [node.id, node.type]));
+    return edges.map((edge) => {
+      const target = kinds.get(edge.target);
+      const source = kinds.get(edge.source);
+      const highlighted =
+        edge.selected || edge.source === selected || edge.target === selected;
+      return {
         ...edge,
         ariaLabel: `${summaries[edge.source]?.title || "Block"}: ${summaries[edge.source]?.value || ""} to ${summaries[edge.target]?.title || "block"}: ${summaries[edge.target]?.value || ""}`,
         type: "default",
         style: {
           stroke:
-            flow.nodes.find((node) => node.id === edge.target)?.type === "sell"
+            target === "sell"
               ? "var(--trade-sell-line)"
-              : flow.nodes.find((node) => node.id === edge.target)?.type ===
-                  "buy"
+              : target === "buy"
                 ? "var(--trade-buy-line)"
-                : "var(--muted)",
-          strokeWidth: 1.8,
+                : source === "signal"
+                  ? "var(--flow-signal)"
+                  : "var(--flow-condition)",
+          strokeWidth: highlighted ? 3.5 : 2.5,
         },
-      })),
-    [edges, flow.nodes, summaries],
-  );
+      };
+    });
+  }, [edges, flow.nodes, selected, summaries]);
   const changed: OnNodesChange<CanvasNode> = useCallback(
     (changes) => {
       applyNodesChange(changes);
@@ -572,7 +578,7 @@ function CanvasEditor({
               variant={BackgroundVariant.Dots}
               gap={24}
               size={1}
-              color={colorMode === "dark" ? "#344033" : "#d7dfd5"}
+              color="var(--flow-dot)"
             />
             <Controls
               showInteractive={false}

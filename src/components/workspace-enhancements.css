@@ -2,7 +2,7 @@
 .skeleton-bone {
   display: block;
   border-radius: 5px;
-  background: var(--skeleton-base, #e6eae3);
+  background: var(--skeleton-base);
   position: relative;
   overflow: hidden;
   flex-shrink: 0;
@@ -20,14 +20,11 @@
   );
   animation: skeleton-shimmer 1.65s ease-in-out infinite;
 }
-:root[data-theme="dark"] {
-  --skeleton-base: #2d382b;
-}
 :root[data-theme="dark"] .skeleton-bone::after {
   background: linear-gradient(
     90deg,
     transparent,
-    rgba(216, 235, 204, 0.09),
+    rgba(192, 214, 245, 0.09),
     transparent
   );
 }
@@ -223,7 +220,7 @@
   background: color-mix(in srgb, var(--surface, #fff) 92%, #d2a556);
 }
 .skeleton-rule-block-2 {
-  background: color-mix(in srgb, var(--surface, #fff) 92%, #88ac64);
+  background: color-mix(in srgb, var(--surface, #fff) 92%, #34ae93);
 }
 .skeleton-canvas-controls {
   position: absolute;
@@ -636,7 +633,6 @@ body:has(.app-shell dialog[open]) {
       max(8px, env(safe-area-inset-left, 0px));
     border-top: 1px solid var(--border);
     background: var(--surface);
-    box-shadow: 0 -4px 20px color-mix(in srgb, var(--ink) 5%, transparent);
   }
   .mobile-tab {
     position: relative;
@@ -659,15 +655,6 @@ body:has(.app-shell dialog[open]) {
     color: var(--primary);
     background: var(--selected);
     font-weight: 700;
-  }
-  .mobile-tab.selected::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    width: 24px;
-    height: 3px;
-    border-radius: 3px;
-    background: currentColor;
   }
   .mobile-tab:hover {
     background: var(--selected);

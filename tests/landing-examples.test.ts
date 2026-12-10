@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { landingExamples } from "../src/server/landing-examples";
 import { decodeRuleTemplate } from "../src/client/rule-templates";
+import { templateToFlowGraph } from "../src/client/flow-templates";
 
 function decode(link: string) {
   const url = new URL(link);
@@ -17,6 +18,9 @@ describe("landing example links", () => {
       expect(decode(link)).toMatchObject({
         version: 3,
         direction: "entry",
+        signalId: "bitcoin",
+        operator: "lte",
+        threshold: "95000",
         budgetUsdc: budget,
         basket: { assetIds: ["bonk"] },
       });
@@ -25,6 +29,9 @@ describe("landing example links", () => {
       expect(decode(link)).toMatchObject({
         version: 3,
         direction: "exit",
+        signalId: "bitcoin",
+        operator: "lte",
+        threshold: "95000",
         sellBps: Number(sellBps),
       });
     }
@@ -38,21 +45,69 @@ describe("landing example links", () => {
         const template = decode(link);
         expect(template).toEqual({
           version: 4,
-          signalId: "bitcoin",
-          operator: "lte",
-          threshold: "95000",
+          signalId: "solana",
+          operator: "gte",
+          threshold: "200",
           direction: "both",
           budgetUsdc: budget,
           sellBps: Number(sellBps),
-          basket: { name: "JUP", assetIds: ["jupiter-exchange-solana"] },
-          entryBasket: { name: "BONK", assetIds: ["bonk"] },
+          basket: { name: "BONK", assetIds: ["bonk"] },
+          entryBasket: { name: "JUP", assetIds: ["jupiter-exchange-solana"] },
         });
         expect(template).not.toHaveProperty("executionMode");
         expect(template).not.toHaveProperty("activate");
+        expect(template).not.toHaveProperty("walletAddress");
+        expect(template).not.toHaveProperty("spendingAuthority");
         combinations++;
       }
     }
-    expect(combinations).toBe(9);
-    expect(examples.combinedSellToken.id).toBe("jupiter-exchange-solana");
+    expect(combinations).toBe(12);
+    expect(examples.signal).toMatchObject({
+      id: "solana",
+      name: "Solana",
+      symbol: "SOL",
+    });
+    expect(examples.thresholdUsd).toBe("200");
+    expect(examples.buyToken.id).toBe("jupiter-exchange-solana");
+    expect(examples.combinedSellToken.id).toBe("bonk");
+  });
+
+  it("opens the displayed 50 USDC and 25% example as the same independent graph actions", () => {
+    const examples = landingExamples();
+    const template = decode(examples.combinedLinks["50"]["2500"]);
+    expect(template).not.toBeNull();
+    const flow = templateToFlowGraph(template!);
+    expect(flow.nodes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: "signal",
+          assetId: examples.signal.id,
+        }),
+        expect.objectContaining({
+          type: "condition",
+          operator: "gte",
+          threshold: examples.thresholdUsd,
+        }),
+        expect.objectContaining({
+          type: "buy",
+          assetIds: [examples.buyToken.id],
+          budgetUsdc: "50",
+        }),
+        expect.objectContaining({
+          type: "sell",
+          assetIds: [examples.combinedSellToken.id],
+          sellBps: 2500,
+        }),
+      ]),
+    );
+    const condition = flow.nodes.find((node) => node.type === "condition")!;
+    const actions = flow.nodes.filter(
+      (node) => node.type === "buy" || node.type === "sell",
+    );
+    expect(actions).toHaveLength(2);
+    for (const action of actions)
+      expect(flow.edges).toContainEqual(
+        expect.objectContaining({ source: condition.id, target: action.id }),
+      );
   });
 });

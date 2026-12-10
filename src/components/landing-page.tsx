@@ -1,45 +1,50 @@
-import { ArrowRight, ChevronDown, ExternalLink } from "lucide-react";
+import {
+  ArrowRight,
+  ChevronDown,
+  ExternalLink,
+  Network,
+  Wallet,
+  Workflow,
+} from "lucide-react";
 import { ThemeToggle } from "./theme-toggle";
 import { LandingRuleExample } from "./landing-rule-example";
 import { landingExamples } from "@/server/landing-examples";
 import "./landing-page.css";
 
-const LIVE_URL = "https://app.oskren.space/rules?mode=live";
 const DEMO_URL = "https://app.oskren.space/rules?mode=demo";
-
 function Brand() {
   return (
     <span className="landing-brand">
-      <span className="landing-brand-mark">
-        <img
-          src="/brand/oskren/oskren-logo-transparent-256.png"
-          width="40"
-          height="40"
-          alt=""
-        />
-      </span>
+      <img
+        src="/brand/oskren/oskren-logo-transparent-256.png"
+        width="48"
+        height="48"
+        alt=""
+      />
       <span>Oskren</span>
     </span>
   );
 }
-
 const workflow = [
   {
     title: "Connect your wallet",
-    answer: "Connect a Solana wallet to use its supported holdings.",
+    icon: Wallet,
+    answer:
+      "Connect a Solana wallet to use its supported holdings. You can also explore Demo with sample holdings.",
   },
   {
     title: "Set your rule",
+    icon: Workflow,
     answer:
       "Connect signals and conditions to Buy and Sell actions. Combine conditions with AND, OR or NOT.",
   },
   {
     title: "Review each swap",
+    icon: Network,
     answer:
       "Each action follows its connected conditions. When it triggers, review a fresh quote and approve each swap. A trigger does not guarantee a fill.",
   },
 ];
-
 const questions = [
   {
     question: "Can a Live rule trade without me?",
@@ -67,59 +72,49 @@ const questions = [
       "Copy the settings or download a PNG. Links open in Demo for review; sharing never activates the rule.",
   },
 ];
-
 export function LandingPage() {
-  const examples = landingExamples();
+  const { signal, thresholdUsd, buyToken, combinedLinks, combinedSellToken } =
+    landingExamples();
   return (
     <div className="landing-page">
       <a className="landing-skip" href="#landing-main">
         Skip to content
       </a>
-      <header className="landing-header">
-        <div className="landing-container landing-header-inner">
-          <a href="/" aria-label="Oskren home">
-            <Brand />
+      <header className="landing-header landing-container">
+        <a className="landing-home" href="/" aria-label="Oskren home">
+          <Brand />
+        </a>
+        <nav className="landing-nav" aria-label="Main navigation">
+          <a href="#how-it-works">How it works</a>
+          <a href="#live-and-demo">Demo</a>
+          <a href="#questions">Questions</a>
+        </nav>
+        <div className="landing-header-actions">
+          <ThemeToggle defaultTheme="dark" />
+          <a
+            className="landing-cta landing-header-cta"
+            href="https://app.oskren.space/"
+          >
+            Open app
+            <ExternalLink size={23} aria-hidden="true" />
           </a>
-          <nav className="landing-nav" aria-label="Main navigation">
-            <a href="#how-it-works">How it works</a>
-            <a href="#live-and-demo">Demo</a>
-            <a href="#questions">Questions</a>
-          </nav>
-          <div className="landing-header-actions">
-            <ThemeToggle />
-            <a className="landing-cta landing-header-cta" href={LIVE_URL}>
-              Build a Live rule
-            </a>
-          </div>
         </div>
       </header>
       <main id="landing-main">
-        <section
-          className="landing-hero landing-container"
-          aria-labelledby="landing-title"
-        >
-          <div className="landing-hero-copy">
+        <section className="landing-hero" aria-labelledby="landing-title">
+          <div className="landing-hero-copy landing-container">
             <h1 id="landing-title">
-              <span>Set the signal.</span>
-              <span>Approve the trade.</span>
+              <span>Set the signal.</span> <span>Approve the trade.</span>
             </h1>
-            <p>
-              Connect price signals, conditions and Buy or Sell actions on a
-              visual canvas for Solana.
-            </p>
-            <div className="landing-hero-actions">
-              <a className="landing-cta" href={LIVE_URL}>
-                Build a Live rule <ArrowRight size={22} aria-hidden="true" />
-              </a>
-              <a className="landing-demo-link" href={DEMO_URL}>
-                Try the demo
-              </a>
-            </div>
-            <p className="landing-hero-note">
-              Live beta · Every swap needs your approval.
-            </p>
+            <p>Visual entry and exit rules for Solana.</p>
           </div>
-          <LandingRuleExample {...examples} />
+          <LandingRuleExample
+            signal={signal}
+            thresholdUsd={thresholdUsd}
+            buyToken={buyToken}
+            combinedLinks={combinedLinks}
+            combinedSellToken={combinedSellToken}
+          />
         </section>
         <section
           className="landing-container landing-workflow landing-section"
@@ -127,38 +122,58 @@ export function LandingPage() {
           aria-labelledby="landing-workflow-title"
         >
           <h2 id="landing-workflow-title">From signal to swap.</h2>
-          <div className="landing-workflow-content">
-            <div className="landing-workflow-accordion">
-              {workflow.map((item, index) => (
-                <details
-                  name="live-workflow"
-                  key={item.title}
-                  open={index === 1}
-                >
-                  <summary>
-                    <span className="landing-step-number">{index + 1}</span>
-                    <span>{item.title}</span>
-                    <ChevronDown aria-hidden="true" />
-                  </summary>
-                  <div className="landing-disclosure-content">
-                    <p>{item.answer}</p>
-                  </div>
-                </details>
-              ))}
-            </div>
+          <div className="landing-workflow-steps">
+            {workflow.map(({ title, icon: Icon, answer }, index) => (
+              <details key={title} name="landing-workflow">
+                <summary>
+                  <Icon
+                    className="landing-workflow-icon"
+                    size={33}
+                    aria-hidden="true"
+                  />
+                  <span className="landing-step-number">{index + 1}</span>
+                  <span>{title}</span>
+                  <ChevronDown
+                    className="landing-disclosure-chevron"
+                    size={21}
+                    aria-hidden="true"
+                  />
+                </summary>
+                <div className="landing-disclosure-content">
+                  <p>{answer}</p>
+                </div>
+              </details>
+            ))}
           </div>
         </section>
         <section
-          className="landing-container landing-live-demo landing-section"
+          className="landing-container landing-demo-section landing-section"
           id="live-and-demo"
           aria-labelledby="landing-modes-title"
         >
-          <div className="landing-demo-band">
+          <div>
             <h2 id="landing-modes-title">Try it in Demo.</h2>
-            <p>Live prices. Simulated trades.</p>
-            <a className="landing-demo-link" href={DEMO_URL}>
-              Try Demo <ArrowRight size={18} aria-hidden="true" />
+            <p className="landing-section-intro">
+              Live prices. Simulated trades.
+            </p>
+            <a className="landing-text-link" href={DEMO_URL}>
+              Open Demo
+              <ArrowRight size={21} aria-hidden="true" />
             </a>
+          </div>
+          <div className="landing-demo-explanation">
+            <p>
+              Start with sample holdings or a connected-wallet snapshot. Watch
+              your rules use real market observations, with simulated outcomes.
+            </p>
+            <p>
+              Each action follows its own conditions. Buy uses existing USDC,
+              not Sell proceeds.
+            </p>
+            <small>
+              Demo estimates exclude fees, slippage, routing, liquidity, price
+              impact and network costs.
+            </small>
           </div>
         </section>
         <section
@@ -168,37 +183,47 @@ export function LandingPage() {
         >
           <h2 id="landing-questions-title">A few things to know.</h2>
           <div className="landing-faq-list">
-            {questions.map((item) => (
-              <details key={item.question}>
+            {questions.map(({ question, answer }) => (
+              <details key={question}>
                 <summary>
-                  <span>{item.question}</span>
-                  <ChevronDown aria-hidden="true" />
+                  <span>{question}</span>
+                  <ChevronDown
+                    className="landing-disclosure-chevron"
+                    size={21}
+                    aria-hidden="true"
+                  />
                 </summary>
                 <div className="landing-disclosure-content">
-                  <p>{item.answer}</p>
+                  <p>{answer}</p>
                 </div>
               </details>
             ))}
           </div>
         </section>
         <section
-          className="landing-final-cta"
+          className="landing-container landing-final-cta landing-section"
           aria-labelledby="landing-final-title"
         >
-          <div className="landing-container landing-final-inner">
-            <h2 id="landing-final-title">Ready to build your next rule?</h2>
-            <a className="landing-cta" href={LIVE_URL}>
-              Build a Live rule <ArrowRight size={22} aria-hidden="true" />
-            </a>
-          </div>
+          <h2 id="landing-final-title">Build your next rule.</h2>
+          <a className="landing-cta" href={DEMO_URL}>
+            Try Demo
+            <ArrowRight size={23} aria-hidden="true" />
+          </a>
         </section>
       </main>
       <footer className="landing-container landing-footer">
         <a href="/" aria-label="Oskren home">
           <Brand />
         </a>
+        <a
+          className="landing-data-credit"
+          href="https://www.coingecko.com/en/api"
+        >
+          Market data by CoinGecko
+        </a>
         <a className="landing-social-link" href="https://x.com/oskrendotspace">
-          @oskrendotspace <ExternalLink size={18} aria-hidden="true" />
+          @oskrendotspace
+          <ExternalLink size={17} aria-hidden="true" />
         </a>
       </footer>
     </div>

@@ -9,4 +9,5 @@ runtime.env.*
 coverage
 playwright-report
 test-results
+.impeccable
 docs/design/*.png

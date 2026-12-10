@@ -15,7 +15,7 @@ function savedTheme(): Theme | null {
   }
 }
 
-export function ThemeToggle() {
+export function ThemeToggle({ defaultTheme }: { defaultTheme?: Theme } = {}) {
   const [theme, setTheme] = useState<Theme | null>(null);
   const preference = useRef<Theme | null>(null);
 
@@ -27,7 +27,11 @@ export function ThemeToggle() {
       setTheme(value);
     };
     const usePreference = () =>
-      apply(preference.current ?? (system.matches ? "dark" : "light"));
+      apply(
+        preference.current ??
+          defaultTheme ??
+          (system.matches ? "dark" : "light"),
+      );
     preference.current = savedTheme();
     usePreference();
     const onSystemChange = () => {
@@ -44,7 +48,7 @@ export function ThemeToggle() {
       system.removeEventListener("change", onSystemChange);
       window.removeEventListener("storage", onStorageChange);
     };
-  }, []);
+  }, [defaultTheme]);
 
   function toggle() {
     const next =

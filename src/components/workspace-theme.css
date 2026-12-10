@@ -1,3 +1,4 @@
+/* Shared controls inherit semantic tokens; graph and feature sheets own their states. */
 .header-actions > .theme-toggle {
   min-width: 44px;
   min-height: 44px;
@@ -6,22 +7,9 @@
   flex-shrink: 0;
 }
 :root[data-theme="dark"]
-  :is(
-    .sidebar,
-    .topbar,
-    .panel,
-    .basket-row,
-    .modal,
-    .visual-editor,
-    .block-inspector,
-    .rule-simulator,
-    .canvas-loading
-  ) {
+  :is(.topbar, .panel, .basket-row, .modal, .canvas-loading) {
   background: var(--surface);
   border-color: var(--border);
-}
-:root[data-theme="dark"] :where(button, .button) {
-  color: #15200f;
 }
 :root[data-theme="dark"] .execution-mode-switch button {
   background: transparent;
@@ -34,38 +22,23 @@
   border-color: var(--border);
 }
 :root[data-theme="dark"] .execution-mode-switch button.mode-live-selected {
-  color: #ffcdac;
-  background: #423020;
-  border-color: #98704d;
-}
-:root[data-theme="dark"] .shared-template-banner {
-  background: #21301c;
+  color: var(--warning-ink);
+  background: var(--warning-bg);
+  border-color: var(--warning-line);
 }
 :root[data-theme="dark"]
-  :is(
-    .secondary,
-    .segmented button,
-    input,
-    select,
-    .flow-value,
-    .visual-editor .react-flow__controls-button
-  ) {
-  background: #20281e;
+  :is(.secondary, .segmented button, input, select, .flow-value) {
+  background: var(--surface);
   color: var(--ink);
-  border-color: #67775f;
+  border-color: var(--border);
 }
-:root[data-theme="dark"]
-  :is(
-    .secondary:hover,
-    .flow-value:hover,
-    .visual-editor .react-flow__controls-button:hover
-  ) {
-  background: #2c3927;
+:root[data-theme="dark"] :is(.secondary:hover, .flow-value:hover) {
+  background: var(--surface-raised);
   border-color: var(--primary);
 }
 :root[data-theme="dark"] .segmented button.selected {
-  background: var(--primary);
-  color: #15200f;
+  background: var(--button-bg);
+  color: var(--button-ink);
 }
 :root[data-theme="dark"] :is(.text-button, .icon-button, .flow-edit) {
   color: var(--primary);
@@ -74,137 +47,22 @@
 :root[data-theme="dark"]
   :is(.text-button:hover, .icon-button:hover, .flow-edit:hover) {
   color: var(--primary-hover);
-  background: #2c3927;
+  background: var(--surface-raised);
 }
 :root[data-theme="dark"] input::placeholder,
 :root[data-theme="dark"] .flow-grip {
-  color: #aab7a4;
+  color: var(--muted);
 }
 :root[data-theme="dark"] .danger-text {
   color: var(--danger);
 }
-:root[data-theme="dark"]
-  :is(
-    .instruction-line,
-    .plan-instruction,
-    .count-label,
-    .status,
-    .inspector-preview > p,
-    .canvas-notice
-  ) {
-  background: #242e20;
-  color: var(--muted);
-  border-color: var(--border);
+:root[data-theme="dark"] .shared-template-banner {
+  background: var(--selected);
 }
 :root[data-theme="dark"]
-  :is(.notice, .status-active, .status-completed, .status-simulated) {
-  background: #283921;
-  color: #c7deb7;
-}
-:root[data-theme="dark"] :is(.error-banner, .status-failed, .status-partial) {
-  background: #3d271f;
-  color: #ffc1aa;
-  border-color: #9a6654;
-}
-:root[data-theme="dark"] .error-banner .text-button {
-  color: #ffc1aa;
-}
-:root[data-theme="dark"]
-  :is(
-    .status-triggered,
-    .status-queued,
-    .status-processing,
-    .signal-observation
-  ) {
-  background: #213247;
-  color: #b7d8ff;
-  border-color: #4c6f94;
-}
-:root[data-theme="dark"] :is(.asset-bonk, .asset-wif) {
-  background: #34492a;
-  color: #c2d9a7;
-}
-:root[data-theme="dark"] .asset-usdc {
-  background: #263b50;
-  color: #b7d8ff;
-}
-:root[data-theme="dark"]
-  :is(
-    .asset-checks label,
-    .preview-details > div,
-    .flow-toolbar,
-    .canvas-tools,
-    .inspector-preview,
-    .simulator-heading,
-    .simulator-action
-  ) {
+  :is(.asset-checks label, .preview-details > div, .inspector-preview) {
   border-color: var(--border);
 }
 :root[data-theme="dark"] .modal::backdrop {
-  background: #0009;
-}
-
-/* Preserve node types with distinct blue, amber and green surfaces. */
-:root[data-theme="dark"] .flow-region {
-  background: #131a14;
-}
-:root[data-theme="dark"] .flow-region .react-flow {
-  --xy-edge-stroke: #a6bf82;
-  --xy-background-pattern-dots-color: #485643;
-}
-:root[data-theme="dark"]
-  :is(.flow-card, .flow-card-action, .palette-action, .palette-block) {
-  background: #263b20;
-  color: var(--ink);
-  border-color: #809e68;
-}
-:root[data-theme="dark"] :is(.flow-card-signal, .palette-signal) {
-  background: #213247;
-  color: var(--ink);
-  border-color: #7099c1;
-}
-:root[data-theme="dark"] :is(.flow-card-condition, .palette-condition) {
-  background: #3c301c;
-  color: var(--ink);
-  border-color: #b8985b;
-}
-:root[data-theme="dark"] .palette-block:hover {
-  filter: brightness(1.15);
-}
-:root[data-theme="dark"] .flow-card-header {
-  color: #aecff4;
-}
-:root[data-theme="dark"] .flow-card-condition .flow-card-header {
-  color: #edc884;
-}
-:root[data-theme="dark"] .flow-card-action .flow-card-header {
-  color: #c2d9a7;
-}
-:root[data-theme="dark"] .flow-card-footer {
-  color: #c3cfbc;
-  border-color: #5f7057;
-}
-:root[data-theme="dark"] .flow-token {
-  background: #5b431b;
-  color: #ffdfa5;
-}
-:root[data-theme="dark"] .flow-region .react-flow__handle {
-  background: #2e4125;
-  border-color: #b5ce8e;
-}
-:root[data-theme="dark"]
-  :is(.canvas-hint, .flow-region .react-flow__attribution) {
-  background: #20291fef;
-  color: var(--muted);
-  border-color: var(--border);
-}
-:root[data-theme="dark"] :is(.graph-validation, .simulator-result.matched) {
-  color: #edc884;
-}
-:root[data-theme="dark"] .simulation-match {
-  background: #21301c;
-  border-color: #819f6a;
-}
-:root[data-theme="dark"] .test-price-control input[type="range"] {
-  background: #4a5c40;
+  background: #020817b3;
 }

@@ -39,7 +39,7 @@
 }
 .plan-target-tokens strong {
   font-size: 12px;
-  color: var(--muted);
+  color: var(--ink);
 }
 .status.status-has-icon {
   gap: 6px;
@@ -70,8 +70,8 @@
 .allocation-details .trade-action-label,
 .run-panel td > .trade-action-label,
 .attempt-evidence > .trade-action-label {
-  border-radius: 5px;
-  padding: 3px 6px;
+  border-radius: 6px;
+  padding: 4px 7px;
 }
 .allocation-details > div {
   flex-wrap: wrap;
@@ -86,8 +86,8 @@
   padding: 10px 12px;
   list-style: none;
   border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--background);
+  border-radius: 10px;
+  background: transparent;
   color: var(--ink);
 }
 .plan-disclosure-summary::-webkit-details-marker {
@@ -158,6 +158,12 @@
   list-style: none;
   color: var(--muted);
   font-size: 14px;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.activity-timeline > .plan-disclosure-summary:hover {
+  color: var(--ink);
+  background: var(--selected);
 }
 .activity-timeline[open] > .plan-disclosure-summary > svg {
   transform: rotate(90deg);
@@ -166,14 +172,15 @@
 .flow-plan-actions {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
-  gap: 12px;
+  gap: 12px 24px;
 }
 .flow-plan-actions .plan-action {
   align-items: flex-start;
   align-content: flex-start;
-  padding: 14px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  padding: 14px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 .flow-action-amount,
 .flow-action-state {
@@ -181,6 +188,7 @@
   font-size: 12px;
   line-height: 1.6;
   margin: 0;
+  font-variant-numeric: tabular-nums;
 }
 .flow-action-state {
   display: flex;

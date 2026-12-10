@@ -14,14 +14,28 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --background: #101410;
-  --surface: #191f19;
-  --ink: #edf2e9;
-  --muted: #b1bcac;
-  --border: #414d3d;
-  --primary: #a6c48e;
-  --primary-hover: #bfd7ab;
-  --selected: #2b3a25;
-  --danger: #ffb4a7;
-  --focus-ring: #b6d49b;
+  --background: #071427;
+  --surface: #102039;
+  --surface-raised: #172c47;
+  --ink: #f0f5fc;
+  --muted: #abbdd3;
+  --border: #334963;
+  --primary: #6b9eff;
+  --primary-hover: #a0c1ff;
+  --selected: #19345a;
+  --button-bg: #3168e8;
+  --button-hover: #346de8;
+  --button-ink: #fff;
+  --danger: #ffaaa0;
+  --danger-bg: #3b252c;
+  --danger-ink: #ffb5ab;
+  --danger-line: #b46b65;
+  --success-bg: #133b39;
+  --success-ink: #8ee0c6;
+  --success-line: #398d79;
+  --warning-bg: #3b321f;
+  --warning-ink: #f1d18b;
+  --warning-line: #a88b4e;
+  --focus-ring: #86b3ff;
+  --skeleton-base: #203650;
 }

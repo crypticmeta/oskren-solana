@@ -6,8 +6,8 @@
   padding: 17px 20px;
   margin-bottom: 20px;
   border: 1px solid var(--border);
-  border-radius: 10px;
-  background: #f7faf3;
+  border-radius: 12px;
+  background: var(--surface-raised);
   color: var(--ink);
 }
 .rule-image-button {

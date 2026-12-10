@@ -1,18 +1,18 @@
 :root {
-  --trade-buy-bg: #edf5e4;
-  --trade-buy-ink: #315b25;
-  --trade-buy-line: #72934d;
-  --trade-sell-bg: #fcebea;
-  --trade-sell-ink: #a12d25;
-  --trade-sell-line: #bd5148;
+  --trade-buy-bg: #eaf7f2;
+  --trade-buy-ink: #17664e;
+  --trade-buy-line: #388b72;
+  --trade-sell-bg: #fff0ed;
+  --trade-sell-ink: #9d392e;
+  --trade-sell-line: #be6558;
 }
 :root[data-theme="dark"] {
-  --trade-buy-bg: #233b20;
-  --trade-buy-ink: #b9dc9d;
-  --trade-buy-line: #8dbd69;
-  --trade-sell-bg: #401f1c;
-  --trade-sell-ink: #ffb5a9;
-  --trade-sell-line: #df8275;
+  --trade-buy-bg: #10352f;
+  --trade-buy-ink: #a0e4d4;
+  --trade-buy-line: #4ac5a8;
+  --trade-sell-bg: #3a252f;
+  --trade-sell-ink: #ffb9ad;
+  --trade-sell-line: #e98376;
 }
 .trade-action-entry {
   color: var(--trade-buy-ink);
@@ -37,7 +37,7 @@
   padding: 14px 16px;
   border-width: 1px;
   border-style: solid;
-  border-radius: 10px;
+  border-radius: 12px;
 }
 .trade-action-legs {
   display: grid;

@@ -1,7 +1,6 @@
 .portfolio-welcome {
-  --welcome-blue: color-mix(in srgb, var(--surface) 92%, #6fa5d1);
-  --welcome-amber: color-mix(in srgb, var(--surface) 92%, #d2a556);
-  --welcome-green: color-mix(in srgb, var(--surface) 92%, #88ac64);
+  --welcome-blue: color-mix(in srgb, var(--surface) 88%, var(--primary));
+  --welcome-amber: var(--warning-bg);
 }
 .asset-mark img {
   width: 100%;
@@ -45,8 +44,8 @@
 }
 .welcome-copy h1 {
   font-size: clamp(32px, 3.2vw, 48px);
-  letter-spacing: -0.055em;
-  line-height: 1.08;
+  letter-spacing: -0.035em;
+  line-height: 1.14;
   max-width: 620px;
 }
 .welcome-description {
@@ -64,14 +63,11 @@
 }
 .welcome-rule {
   margin: 0;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--surface);
-  overflow: hidden;
+  border: 0;
+  background: transparent;
 }
 .welcome-rule figcaption {
-  padding: 18px 22px;
-  border-bottom: 1px solid var(--border);
+  padding: 0 0 16px;
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
@@ -83,21 +79,23 @@
   font-size: 12px;
 }
 .welcome-rule-body {
-  padding: 22px;
+  padding: 0;
 }
 .welcome-rule-step {
   position: relative;
   display: grid;
   gap: 8px;
   padding: 16px;
-  border-radius: 9px;
+  border-radius: 12px;
   border: 1px solid var(--border);
 }
 .welcome-signal {
   background: var(--welcome-blue);
+  border-color: color-mix(in srgb, var(--border) 55%, var(--primary));
 }
 .welcome-condition {
   background: var(--welcome-amber);
+  border-color: var(--warning-line);
 }
 .welcome-exit {
   background: var(--trade-sell-bg);
@@ -111,9 +109,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+  font-size: 12px;
   color: var(--muted);
   font-weight: 650;
 }
@@ -136,12 +132,13 @@
 .welcome-signal-price {
   margin-left: auto;
   text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 .welcome-signal-price strong {
   font-size: 14px;
 }
 .welcome-signal-price small {
-  font-size: 10px;
+  font-size: 11px;
 }
 .welcome-connector {
   display: block;
@@ -160,8 +157,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 22px;
-  border-top: 1px solid var(--border);
+  margin-top: 12px;
+  padding: 12px 0;
   color: var(--primary);
   font-weight: 600;
   font-size: 14px;
@@ -199,7 +196,7 @@
   padding: 0;
   margin: 24px 0 0;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--surface);
 }
 .welcome-price-list li {
@@ -235,6 +232,7 @@
 .welcome-price-list li > strong {
   font-size: 18px;
   letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 .welcome-footnote {
@@ -248,7 +246,7 @@
   margin-top: 24px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 12px;
   display: grid;
   gap: 16px;
   justify-items: start;
@@ -353,13 +351,13 @@
     gap: 6px;
   }
   .welcome-rule-body {
-    padding: 16px;
+    padding: 0;
   }
   .welcome-rule-step {
     padding: 13px;
   }
   .welcome-rule figcaption {
-    padding: 16px;
+    padding: 0 0 14px;
   }
   .welcome-market-heading h2 {
     font-size: 22px;

@@ -16,7 +16,7 @@
   gap: 10px;
   padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 12px;
   background: var(--surface);
   color: var(--ink);
   text-align: left;
@@ -25,7 +25,7 @@
 }
 .token-picker .token-picker-trigger:hover {
   background: var(--background);
-  border-color: var(--border);
+  border-color: var(--primary);
 }
 .token-picker-icon {
   display: inline-grid;
@@ -221,7 +221,7 @@
   min-height: 64px;
   padding: 10px 8px 6px;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: 10px;
   background: transparent;
   color: var(--ink);
   text-align: left;
@@ -232,6 +232,7 @@
 }
 .token-picker-chooser .token-picker-result[aria-pressed="true"] {
   background: var(--selected);
+  border-color: color-mix(in srgb, var(--border) 50%, var(--primary));
 }
 .token-picker-chooser .token-picker-result:disabled {
   opacity: 0.7;
@@ -263,16 +264,10 @@
   color: var(--muted);
 }
 .token-picker-quote .is-up {
-  color: #315b25;
+  color: var(--trade-buy-ink);
 }
 .token-picker-quote .is-down {
-  color: #a12d25;
-}
-:root[data-theme="dark"] .token-picker-quote .is-up {
-  color: #b9dc9d;
-}
-:root[data-theme="dark"] .token-picker-quote .is-down {
-  color: #ffb5a9;
+  color: var(--trade-sell-ink);
 }
 .token-picker-meta {
   display: flex;

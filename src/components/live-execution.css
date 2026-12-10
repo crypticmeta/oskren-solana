@@ -30,17 +30,20 @@
   flex-shrink: 0;
 }
 .status-awaiting_approval {
-  background: #fff1d1;
-  color: #755217;
+  background: var(--warning-bg);
+  color: var(--warning-ink);
 }
-.status-submitted,
+.status-submitted {
+  background: var(--selected);
+  color: var(--primary);
+}
 .status-outcome_unknown {
-  background: #e9efff;
-  color: #344d87;
+  background: var(--warning-bg);
+  color: var(--warning-ink);
 }
 .status-confirmed {
-  background: #e6f2df;
-  color: #426337;
+  background: var(--success-bg);
+  color: var(--success-ink);
 }
 .swap-summary {
   display: grid;
@@ -49,6 +52,7 @@
 }
 .swap-summary strong {
   font-size: 22px;
+  font-variant-numeric: tabular-nums;
 }
 .swap-summary span {
   color: var(--muted);
@@ -72,6 +76,8 @@
   margin: 0;
   text-align: right;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 .quote-mints {
   font-size: 12px;
@@ -90,6 +96,11 @@
   min-height: 44px;
   cursor: pointer;
   list-style: none;
+  color: var(--muted);
+  border-radius: 8px;
+}
+.quote-mints summary:hover {
+  color: var(--ink);
 }
 .quote-mints summary::-webkit-details-marker {
   display: none;
@@ -109,19 +120,6 @@
     transition: none;
   }
 }
-[data-theme="dark"] .status-awaiting_approval {
-  background: #44381f;
-  color: #f4d69c;
-}
-[data-theme="dark"] .status-submitted,
-[data-theme="dark"] .status-outcome_unknown {
-  background: #25344f;
-  color: #bdcff4;
-}
-[data-theme="dark"] .status-confirmed {
-  background: #2b4125;
-  color: #c1d8b2;
-}
 @media (max-width: 600px) {
   .live-item {
     align-items: flex-start;
@@ -136,7 +134,7 @@
   margin-top: 10px;
   padding: 16px;
   border: 1px solid;
-  border-radius: 10px;
+  border-radius: 12px;
 }
 .live-item > div > .trade-action-label {
   flex-basis: 100%;

@@ -24,6 +24,7 @@ next-env.d.ts
 .DS_Store
 
 # Internal design history and operational evidence stay local.
+.impeccable/
 docs/design/
 docs/long-tail-track-review.md
 docs/seo.md

@@ -33,3 +33,11 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Atkinson Hyperlegible Next
+
+Copyright 2020–2024 The Atkinson Hyperlegible Next Project Authors.
+Source: https://github.com/googlefonts/atkinson-hyperlegible-next
+
+The self-hosted font files in `public/fonts/` use the SIL Open Font License 1.1.
+The complete notice and license are included in `public/fonts/OFL.txt`.

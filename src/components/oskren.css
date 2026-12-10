@@ -10,15 +10,19 @@
   height: 44px;
   padding: 5px;
   flex: 0 0 44px;
-  background: #f9f7f2;
-  border: 1px solid #e6e2d8;
-  border-radius: 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
 }
 .oskren-mark img {
   display: block;
   width: 34px;
   height: 34px;
   object-fit: contain;
+}
+.sidebar .oskren-mark img,
+:root[data-theme="dark"] .mobile-wordmark .oskren-mark img {
+  filter: brightness(0) invert(1);
 }
 .execution-mode-switch {
   display: inline-flex;
@@ -51,9 +55,9 @@
   background: var(--surface);
 }
 .execution-mode-switch button.mode-live-selected {
-  color: #963f20;
-  border-color: #d7b19f;
-  background: #fff0e6;
+  color: var(--warning-ink);
+  border-color: var(--warning-line);
+  background: var(--warning-bg);
 }
 .header-actions {
   gap: 14px;
