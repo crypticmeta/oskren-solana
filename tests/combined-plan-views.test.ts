@@ -132,6 +132,29 @@ describe("combined plan direction presentation", () => {
     expect(html).toContain("trade-action-entry");
     expect(html).toContain("trade-action-exit");
   });
+  it.each(["entry", "exit", "both"] as const)(
+    "does not claim failed %s inputs were spent or sold",
+    (direction) => {
+      const { state, run } = fixture();
+      run.direction = direction;
+      run.status = "failed";
+      for (const item of run.items) {
+        item.status = "failed";
+        item.error = "Fresh token prices unavailable";
+        delete item.receivedAtomic;
+        delete item.proceedsUsdcAtomic;
+      }
+      const html = renderToStaticMarkup(
+        createElement(ActivityView, { state, command, busy: false, refresh }),
+      );
+      expect(html).toContain("Input amount");
+      expect(html).toContain("Fresh token prices unavailable");
+      expect(html).not.toContain("USDC spent");
+      expect(html).not.toContain("Quantity sold");
+      expect(html).not.toContain(">Spent<");
+      expect(html).not.toContain(">Sold<");
+    },
+  );
 });
 
 describe("focused operational hierarchy", () => {

@@ -87,24 +87,26 @@ export function FlowPlanActions({
               key={node.id}
               className={`plan-action trade-action-card trade-action-${buy ? "entry" : "exit"}`}
             >
-              <strong className="trade-action-label">
-                {buy ? (
-                  <ArrowDownLeft size={16} aria-hidden="true" />
-                ) : (
-                  <ArrowUpRight size={16} aria-hidden="true" />
-                )}
-                {buy ? "Buy" : "Sell"}
-              </strong>
-              <div className="plan-target-tokens">
-                {node.assetIds.map((id) => {
-                  const token = state.assets.find((item) => item.id === id);
-                  return token ? (
-                    <span key={id}>
-                      <AssetMark asset={token} />
-                      <strong>{token.symbol}</strong>
-                    </span>
-                  ) : null;
-                })}
+              <div className="flow-action-heading">
+                <strong className="trade-action-label">
+                  {buy ? (
+                    <ArrowDownLeft size={16} aria-hidden="true" />
+                  ) : (
+                    <ArrowUpRight size={16} aria-hidden="true" />
+                  )}
+                  {buy ? "Buy" : "Sell"}
+                </strong>
+                <div className="plan-target-tokens">
+                  {node.assetIds.map((id) => {
+                    const token = state.assets.find((item) => item.id === id);
+                    return token ? (
+                      <span key={id}>
+                        <AssetMark asset={token} />
+                        <strong>{token.symbol}</strong>
+                      </span>
+                    ) : null;
+                  })}
+                </div>
               </div>
               <p className="flow-action-amount">
                 {buy
@@ -223,14 +225,19 @@ export function PlansView({
                                 state.assets,
                               )}
                         </h2>
-                        <p>
+                        <p className="plan-mode">
                           {plan.executionMode === "wallet"
                             ? "Live · wallet approval"
                             : "Demo · simulated trades"}
+                          <span className="plan-status-mobile">
+                            <Status value={plan.status} />
+                          </span>
                         </p>
                       </div>
                     </div>
-                    <Status value={plan.status} />
+                    <span className="plan-status-desktop">
+                      <Status value={plan.status} />
+                    </span>
                   </div>
                   {plan.flow ? (
                     <FlowPlanActions
@@ -544,26 +551,14 @@ export function ActivityView({
                   </>
                 ) : (
                   <>
-                    <div className="table-scroll">
-                      <table>
+                    <div className="table-scroll activity-results">
+                      <table className="activity-results-table">
                         <thead>
                           <tr>
                             <th>Token</th>
-                            <th>
-                              {run.direction === "both"
-                                ? "Input amount"
-                                : run.direction === "entry"
-                                  ? "USDC spent"
-                                  : "Quantity sold"}
-                            </th>
+                            <th>Input amount</th>
                             <th>Result</th>
-                            <th className="numeric">
-                              {run.direction === "both"
-                                ? "Received"
-                                : run.direction === "entry"
-                                  ? "Tokens received"
-                                  : "USDC received"}
-                            </th>
+                            <th className="numeric">Received</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -588,7 +583,13 @@ export function ActivityView({
                                       : "attempts"}
                                   </small>
                                 </td>
-                                <td>
+                                <td className="activity-input">
+                                  <span
+                                    className="activity-mobile-label"
+                                    aria-hidden="true"
+                                  >
+                                    Input amount
+                                  </span>
                                   {number(
                                     quantity(
                                       item.quantityAtomic,
@@ -606,6 +607,12 @@ export function ActivityView({
                                   )}
                                 </td>
                                 <td className="numeric">
+                                  <span
+                                    className="activity-mobile-label"
+                                    aria-hidden="true"
+                                  >
+                                    Received
+                                  </span>
                                   {entry
                                     ? item.receivedAtomic
                                       ? `${number(quantity(item.receivedAtomic, asset.decimals), asset.decimals)} ${asset.symbol}`

@@ -121,6 +121,18 @@
 .builder-error {
   margin-top: 12px;
 }
+.builder-save-pending {
+  margin: 0 0 20px;
+  max-width: 68ch;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.builder-save-pending a {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .rule-test-disclosure {
   border-top: 1px solid var(--border);
 }
@@ -228,6 +240,12 @@
 }
 .rule-settings-modal .block-inspector .oskren-input-field {
   margin: 18px 0;
+}
+.rule-settings-modal .oskren-field-error {
+  margin: 8px 0 0;
+  color: var(--danger);
+  font-size: 13px;
+  line-height: 1.5;
 }
 .rule-settings-modal .block-inspector .text-button {
   min-height: 40px;

@@ -14,7 +14,7 @@
   display: grid;
   grid-template-columns: repeat(var(--choice-count), minmax(0, 1fr));
   padding: 4px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius);
   background: var(--background);
 }
@@ -86,7 +86,7 @@
 .oskren-input-group {
   display: flex;
   align-items: stretch;
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   border-radius: 9px;
   background: var(--surface);
   transition:

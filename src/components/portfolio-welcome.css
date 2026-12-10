@@ -102,6 +102,32 @@
   border-color: var(--trade-sell-line);
   color: var(--trade-sell-ink);
 }
+.welcome-entry {
+  background: var(--trade-buy-bg);
+  border-color: var(--trade-buy-line);
+  color: var(--trade-buy-ink);
+}
+.welcome-entry .welcome-block-label {
+  color: var(--trade-buy-ink);
+}
+.welcome-branch-label {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 7px;
+  margin: 12px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.welcome-branch-label svg {
+  color: var(--primary);
+}
+.welcome-action-branches {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px;
+}
 .welcome-exit .welcome-block-label {
   color: var(--trade-sell-ink);
 }
@@ -329,6 +355,9 @@
   }
 }
 @media (max-width: 480px) {
+  .welcome-action-branches {
+    grid-template-columns: 1fr;
+  }
   .rule-direction-switch {
     flex-direction: column;
     align-items: stretch;

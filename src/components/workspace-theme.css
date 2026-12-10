@@ -30,7 +30,6 @@
   :is(.secondary, .segmented button, input, select, .flow-value) {
   background: var(--surface);
   color: var(--ink);
-  border-color: var(--border);
 }
 :root[data-theme="dark"] :is(.secondary:hover, .flow-value:hover) {
   background: var(--surface-raised);

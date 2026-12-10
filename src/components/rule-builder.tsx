@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, Check, Circle, Trash2 } from "lucide-react";
 import type { AppState, Plan } from "@/core/types";
@@ -21,7 +22,8 @@ import {
   type FlowGraph,
   type FlowNode,
 } from "@/core/flow";
-import { positiveDecimalSchema } from "@/core/validation";
+import { entryBudgetSchema, positiveDecimalSchema } from "@/core/validation";
+import { INTRO_EXAMPLE } from "@/core/intro-example";
 import type { Command } from "@/client/use-workspace";
 import type { TokenSearchResult } from "@/client/token-search-types";
 import { isPriceFresh, money } from "@/client/format";
@@ -84,40 +86,33 @@ function readShared() {
     new URLSearchParams(window.location.hash.slice(1)).get("rule"),
   );
 }
-function defaultFlow(state: AppState): FlowGraph {
+function defaultFlow(): FlowGraph {
   const vertical = typeof window !== "undefined" && window.innerWidth <= 760;
-  const fresh = isPriceFresh(
-    state.prices.bitcoin,
-    state.market.maxObservationAgeSeconds,
-  );
+  const flow = templateToFlowGraph(INTRO_EXAMPLE);
+  if (!vertical) return flow;
   return {
-    version: 1,
-    nodes: [
-      {
-        id: "signal-1",
-        type: "signal",
-        assetId: "bitcoin",
-        position: { x: 0, y: vertical ? 0 : 60 },
-      },
-      {
-        id: "condition-1",
-        type: "condition",
-        operator: "lte",
-        threshold: fresh ? state.prices.bitcoin.priceUsd || "" : "",
-        position: { x: vertical ? 0 : 292, y: vertical ? 172 : 60 },
-      },
-      {
-        id: "sell-1",
-        type: "sell",
-        assetIds: state.baskets[0]?.assetIds || ["jupiter-exchange-solana"],
-        sellBps: 5000,
-        position: { x: vertical ? 0 : 584, y: vertical ? 344 : 60 },
-      },
-    ],
-    edges: [
-      { id: "signal-condition", source: "signal-1", target: "condition-1" },
-      { id: "condition-sell", source: "condition-1", target: "sell-1" },
-    ],
+    ...flow,
+    nodes: flow.nodes.map((node, index) => ({
+      ...node,
+      position: { x: 0, y: index * 172 },
+    })),
+  };
+}
+function blockValueError(node: FlowNode | null) {
+  if (!node || (node.type !== "condition" && node.type !== "buy")) return null;
+  const price = node.type === "condition";
+  const value = price ? node.threshold : node.budgetUsdc;
+  const result = (price ? positiveDecimalSchema : entryBudgetSchema).safeParse(
+    value,
+  );
+  if (result.success) return null;
+  return {
+    inputId: price ? "threshold" : "buy-budget",
+    message: !value.trim()
+      ? price
+        ? "Enter a trigger price greater than zero."
+        : "Enter a USDC budget greater than zero."
+      : result.error.issues[0]?.message || "Enter a positive decimal number.",
   };
 }
 function nodeInput(flow: FlowGraph, id: string) {
@@ -257,7 +252,7 @@ function RuleBuilderEditor({
       flow:
         stored?.flow ||
         sourceFlow ||
-        (template ? templateToFlowGraph(template) : defaultFlow(state)),
+        (template ? templateToFlowGraph(template) : defaultFlow()),
       pending: stored && template ? template : null,
       shared: !stored && !!template,
       revision,
@@ -295,6 +290,10 @@ function RuleBuilderEditor({
       null,
   );
   const [editing, setEditing] = useState<string | null>(null);
+  const [checkedField, setCheckedField] = useState<string | null>(null);
+  const [savePending, setSavePending] = useState(false);
+  const [saveDelayed, setSaveDelayed] = useState(false);
+  const saveInFlight = useRef(false);
   const editingRef = useRef(editing);
   editingRef.current = editing;
   const tokenSelectionGeneration = useRef(0);
@@ -311,11 +310,11 @@ function RuleBuilderEditor({
   const attemptedCatalog = useRef(new Set<string>());
   const [catalogFailure, setCatalogFailure] = useState<string[]>([]);
   const [catalogRetry, setCatalogRetry] = useState(0);
-  const catalogMounted = useRef(true);
+  const editorMounted = useRef(true);
   useEffect(() => {
-    catalogMounted.current = true;
+    editorMounted.current = true;
     return () => {
-      catalogMounted.current = false;
+      editorMounted.current = false;
     };
   }, []);
   useEffect(() => {
@@ -344,11 +343,10 @@ function RuleBuilderEditor({
         (id) => !next.assets.some((asset) => asset.id === id),
       );
     }).then((ok) => {
-      if (catalogMounted.current && (!ok || unresolved.length))
+      if (editorMounted.current && (!ok || unresolved.length))
         setCatalogFailure(ok ? unresolved : missing);
     });
   }, [flow.nodes, state.assets, busy, command, catalogRetry]);
-  const autoPriced = useRef(false);
   useEffect(() => {
     if (saved.current) return;
     try {
@@ -358,24 +356,10 @@ function RuleBuilderEditor({
     } catch {}
   }, [flow, storageKey]);
   useEffect(() => {
-    if (sourcePlan || autoPriced.current) return;
-    const fresh = isPriceFresh(
-      state.prices.bitcoin,
-      state.market.maxObservationAgeSeconds,
-    );
-    if (!fresh || !state.prices.bitcoin.priceUsd) return;
-    autoPriced.current = true;
-    setFlow((current) => ({
-      ...current,
-      nodes: current.nodes.map((node) =>
-        node.type === "condition" &&
-        !node.threshold &&
-        currentSignal(current, node)?.assetId === "bitcoin"
-          ? { ...node, threshold: state.prices.bitcoin.priceUsd! }
-          : node,
-      ),
-    }));
-  }, [state.prices, state.market.maxObservationAgeSeconds]);
+    if (!savePending) return;
+    const timer = window.setTimeout(() => setSaveDelayed(true), 10000);
+    return () => window.clearTimeout(timer);
+  }, [savePending]);
   useEffect(() => {
     if (sourcePlan) return;
     const receive = () => {
@@ -388,14 +372,28 @@ function RuleBuilderEditor({
     return () => window.removeEventListener("hashchange", receive);
   }, []);
   const updateFlow = useCallback((next: FlowGraph) => {
+    if (saveInFlight.current) return;
     setFlow(next);
     setError("");
   }, []);
   const editNode = useCallback((id: string) => {
+    if (saveInFlight.current) return;
+    setCheckedField(null);
     setSelected(id);
     setEditing(id);
   }, []);
   const node = flow.nodes.find((item) => item.id === editing) || null;
+  const valueError = blockValueError(node);
+  const visibleValueError =
+    node && checkedField === node.id ? valueError?.message : undefined;
+  function finishEditing() {
+    if (node && valueError) {
+      setCheckedField(node.id);
+      document.getElementById(valueError.inputId)?.focus();
+      return;
+    }
+    setEditing(null);
+  }
   const signal = currentSignal(flow, node);
   const observation = signal ? state.prices[signal.assetId] : undefined;
   const fresh =
@@ -477,6 +475,7 @@ function RuleBuilderEditor({
     [flow, state.assets],
   );
   function patchNode(id: string, patch: Record<string, unknown>) {
+    if (saveInFlight.current) return;
     setFlow((current) => ({
       ...current,
       nodes: current.nodes.map((item) =>
@@ -490,6 +489,7 @@ function RuleBuilderEditor({
     token?: TokenSearchResult,
     context?: { signal: AbortSignal },
   ) {
+    if (saveInFlight.current) return;
     const target = node;
     if (!target) return;
     const generation = ++tokenSelectionGeneration.current;
@@ -525,6 +525,7 @@ function RuleBuilderEditor({
     targetId = node?.id,
     selectedState = state,
   ) {
+    if (saveInFlight.current) return;
     if (!node || node.type !== "signal") return;
     setFlow((current) => ({
       ...current,
@@ -549,6 +550,7 @@ function RuleBuilderEditor({
     }));
   }
   function connectInput(target: string, source: string, append = false) {
+    if (saveInFlight.current) return;
     const edges = append
       ? flow.edges
       : flow.edges.filter((edge) => edge.target !== target);
@@ -587,6 +589,7 @@ function RuleBuilderEditor({
       position?: { x: number; y: number },
       layout?: readonly FlowLayoutBlock[],
     ) => {
+      if (saveInFlight.current) return;
       const id = `${kind}-${crypto.randomUUID()}`;
       const prior = flow.nodes.find((item) => item.id === selected);
       const preferred = position || {
@@ -610,7 +613,7 @@ function RuleBuilderEditor({
       }
       const template =
         kind === "signal"
-          ? { assetId: "bitcoin" }
+          ? { assetId: INTRO_EXAMPLE.signalId }
           : kind === "condition"
             ? {
                 operator: "lte",
@@ -647,6 +650,7 @@ function RuleBuilderEditor({
   );
   const removeNodes = useCallback(
     (ids: string[]) => {
+      if (saveInFlight.current) return;
       setLastRemoved(flow);
       updateFlow({
         ...flow,
@@ -661,7 +665,7 @@ function RuleBuilderEditor({
     [flow, updateFlow],
   );
   async function save() {
-    if (stale || busy) return;
+    if (stale || busy || saveInFlight.current) return;
     const parsed = flowGraphSchema.safeParse(flow);
     if (!parsed.success) {
       setError(
@@ -671,25 +675,43 @@ function RuleBuilderEditor({
       return;
     }
     setError("");
-    if (
-      await command(
-        sourcePlan && editKind === "edit"
-          ? {
-              type: "updateFlowPlan",
-              planId: sourcePlan.id,
-              expectedRevision: initial.revision,
-              flow: parsed.data,
-            }
-          : {
-              type: "createFlowPlan",
-              flow: parsed.data,
-              executionMode: editorMode,
-            },
-      )
-    ) {
-      saved.current = true;
-      clearDraft();
-      router.push("/plans");
+    saveInFlight.current = true;
+    setSavePending(true);
+    setSaveDelayed(false);
+    const submittedDraft = JSON.stringify({ version: 2, flow });
+    try {
+      if (
+        await command(
+          sourcePlan && editKind === "edit"
+            ? {
+                type: "updateFlowPlan",
+                planId: sourcePlan.id,
+                expectedRevision: initial.revision,
+                flow: parsed.data,
+              }
+            : {
+                type: "createFlowPlan",
+                flow: parsed.data,
+                executionMode: editorMode,
+              },
+        )
+      ) {
+        saved.current = true;
+        try {
+          // A pending save can finish after Check Plans and a return to Rules.
+          // Clear only the submitted draft, preserving any newer browser edits.
+          const currentDraft = sessionStorage.getItem(storageKey);
+          if (currentDraft === null || currentDraft === submittedDraft)
+            clearDraft();
+        } catch {
+          /* A confirmed save still succeeds when browser storage is unavailable. */
+        }
+        if (editorMounted.current) router.push("/plans");
+      }
+    } finally {
+      saveInFlight.current = false;
+      setSavePending(false);
+      setSaveDelayed(false);
     }
   }
   const preview = useMemo<ReturnType<typeof evaluateFlow>>(() => {
@@ -750,10 +772,11 @@ function RuleBuilderEditor({
                   ? "Save Live draft"
                   : "Save Demo draft"
             }
-            disabled={busy || stale}
+            disabled={busy || savePending || stale}
+            aria-busy={savePending}
             onClick={() => void save()}
           >
-            {busy
+            {savePending
               ? "Saving…"
               : sourcePlan && editKind === "edit"
                 ? "Save changes"
@@ -763,7 +786,7 @@ function RuleBuilderEditor({
             <button
               type="button"
               className="secondary"
-              disabled={busy}
+              disabled={busy || savePending}
               onClick={() => {
                 saved.current = true;
                 clearDraft();
@@ -773,9 +796,20 @@ function RuleBuilderEditor({
               Cancel
             </button>
           )}
-          <RuleShareButton template={shareTemplate} disabled={busy} iconOnly />
+          <RuleShareButton
+            template={shareTemplate}
+            disabled={busy || savePending}
+            iconOnly
+          />
         </div>
       </div>
+      {saveDelayed && (
+        <p className="builder-save-pending" role="status">
+          Saving is taking longer than usual. Your draft is kept in this
+          browser. <Link href="/plans">Check Plans</Link> before trying again to
+          avoid a duplicate.
+        </p>
+      )}
       {sourcePlan && (
         <div className="plan-edit-banner" role="status">
           <strong>
@@ -843,7 +877,9 @@ function RuleBuilderEditor({
           <div className="shared-template-actions">
             <button
               type="button"
+              disabled={savePending}
               onClick={() => {
+                if (saveInFlight.current) return;
                 updateFlow(templateToFlowGraph(pendingTemplate));
                 setPendingTemplate(null);
                 setShared(true);
@@ -855,6 +891,7 @@ function RuleBuilderEditor({
             <button
               type="button"
               className="secondary"
+              disabled={savePending}
               onClick={() => {
                 setPendingTemplate(null);
                 clearSharedLink();
@@ -867,6 +904,7 @@ function RuleBuilderEditor({
       )}
       <VisualRuleCanvas
         flow={flow}
+        readOnly={savePending}
         summaries={summaries}
         selected={selected}
         onSelect={setSelected}
@@ -875,6 +913,7 @@ function RuleBuilderEditor({
         onAdd={addNode}
         onRemove={removeNodes}
         onUndo={() => {
+          if (saveInFlight.current) return;
           if (lastRemoved) {
             updateFlow(lastRemoved);
             setLastRemoved(null);
@@ -1025,9 +1064,11 @@ function RuleBuilderEditor({
                 <InputGroupField
                   label="Threshold in USD"
                   id="threshold"
+                  error={visibleValueError}
                   inputMode="decimal"
                   value={node.threshold}
                   maxLength={80}
+                  onBlur={() => setCheckedField(node.id)}
                   onChange={(event) =>
                     patchNode(node.id, { threshold: event.target.value })
                   }
@@ -1172,10 +1213,13 @@ function RuleBuilderEditor({
                   <>
                     <InputGroupField
                       label="USDC budget"
+                      id="buy-budget"
+                      error={visibleValueError}
                       prefix="USDC"
                       inputMode="decimal"
                       value={node.budgetUsdc}
                       maxLength={80}
+                      onBlur={() => setCheckedField(node.id)}
                       onChange={(event) =>
                         patchNode(node.id, { budgetUsdc: event.target.value })
                       }
@@ -1219,7 +1263,7 @@ function RuleBuilderEditor({
             <button
               type="button"
               className="rule-settings-done"
-              onClick={() => setEditing(null)}
+              onClick={finishEditing}
             >
               Done
             </button>

@@ -60,6 +60,7 @@ export function Modal({
       if (
         trigger instanceof HTMLElement &&
         trigger.isConnected &&
+        trigger.getClientRects().length > 0 &&
         trigger !== document.body
       )
         trigger.focus({ preventScroll: true });

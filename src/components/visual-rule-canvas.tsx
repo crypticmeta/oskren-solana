@@ -26,7 +26,9 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   ChevronDown,
+  ChevronRight,
   Grip,
+  List,
   Maximize,
   Plus,
   Radio,
@@ -60,6 +62,7 @@ export interface VisualCanvasProps {
   onRemove: (ids: string[]) => void;
   onUndo: () => void;
   canUndo: boolean;
+  readOnly?: boolean;
 }
 const blockGroups: { label: string; kinds: FlowNode["type"][] }[] = [
   { label: "Signal / data", kinds: ["signal"] },
@@ -87,11 +90,115 @@ type BlockData = Record<string, unknown> &
     kind: FlowNode["type"];
     vertical: boolean;
     edit: () => void;
+    readOnly?: boolean;
   };
 type CanvasNode = Node<BlockData, "block">;
 
-function RuleBlock({ id, data, selected }: NodeProps<CanvasNode>) {
+function FlowValue({
+  data,
+  compact = false,
+}: {
+  data: BlockData;
+  compact?: boolean;
+}) {
   const [failedImage, setFailedImage] = useState("");
+  return (
+    <button
+      type="button"
+      className="flow-value nodrag nopan"
+      onClick={data.edit}
+      aria-label={`Edit ${labels[data.kind]}: ${data.value}`}
+      aria-haspopup="dialog"
+      disabled={data.readOnly}
+    >
+      {data.symbol && (
+        <span className="flow-token">
+          {data.imageUrl && failedImage !== data.imageUrl ? (
+            <img
+              src={data.imageUrl}
+              alt=""
+              width="32"
+              height="32"
+              referrerPolicy="no-referrer"
+              onError={() => setFailedImage(data.imageUrl!)}
+            />
+          ) : (
+            data.symbol.charAt(0)
+          )}
+        </span>
+      )}
+      <span>
+        <strong>{data.value}</strong>
+        {data.detail && <small>{data.detail}</small>}
+      </span>
+      {compact && <ChevronRight size={18} aria-hidden="true" />}
+    </button>
+  );
+}
+
+/** A readable editing view of the same graph, without changing saved positions. */
+export function FlowBlockList({
+  flow,
+  summaries,
+  selected,
+  onEdit,
+  readOnly = false,
+}: Pick<
+  VisualCanvasProps,
+  "flow" | "summaries" | "selected" | "onEdit" | "readOnly"
+>) {
+  const ordered = arrangeFlow(flow, true).nodes.sort(
+    (a, b) => a.position!.y - b.position!.y || a.position!.x - b.position!.x,
+  );
+  if (!ordered.length)
+    return (
+      <div className="flow-list-empty">
+        <h2>Your rule</h2>
+        <p>Add a Signal, then connect conditions and actions.</p>
+      </div>
+    );
+  return (
+    <ol className="flow-block-list" aria-label="Rule blocks">
+      {ordered.map((node) => {
+        const Icon =
+          node.type in icons ? icons[node.type as keyof typeof icons] : null;
+        const parents = flow.edges
+          .filter((edge) => edge.target === node.id)
+          .map((edge) => summaries[edge.source]?.value || "Block");
+        return (
+          <li
+            key={node.id}
+            className={`flow-card flow-card-${node.type}${selected === node.id ? " is-selected" : ""}`}
+          >
+            <div className="flow-card-header">
+              {Icon && <Icon size={16} aria-hidden="true" />}
+              <span>{labels[node.type]}</span>
+            </div>
+            <FlowValue
+              compact
+              data={{
+                ...summaries[node.id],
+                kind: node.type,
+                vertical: true,
+                readOnly,
+                edit: () => onEdit(node.id),
+              }}
+            />
+            {node.type !== "signal" && (
+              <p className="flow-list-connection">
+                {parents.length
+                  ? `From: ${parents.join(" + ")}`
+                  : "Choose a connection in block settings."}
+              </p>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function RuleBlock({ id, data, selected }: NodeProps<CanvasNode>) {
   const updateNodeInternals = useUpdateNodeInternals();
   useEffect(() => {
     updateNodeInternals(id);
@@ -115,34 +222,7 @@ function RuleBlock({ id, data, selected }: NodeProps<CanvasNode>) {
         {Icon && <Icon size={16} aria-hidden="true" />}
         <span>{labels[data.kind]}</span>
       </div>
-      <button
-        type="button"
-        className="flow-value nodrag nopan"
-        onClick={data.edit}
-        aria-label={`Edit ${labels[data.kind]}: ${data.value}`}
-        aria-haspopup="dialog"
-      >
-        {data.symbol && (
-          <span className="flow-token">
-            {data.imageUrl && failedImage !== data.imageUrl ? (
-              <img
-                src={data.imageUrl}
-                alt=""
-                width="32"
-                height="32"
-                referrerPolicy="no-referrer"
-                onError={() => setFailedImage(data.imageUrl!)}
-              />
-            ) : (
-              data.symbol.charAt(0)
-            )}
-          </span>
-        )}
-        <span>
-          <strong>{data.value}</strong>
-          {data.detail && <small>{data.detail}</small>}
-        </span>
-      </button>
+      <FlowValue data={data} />
       {!action && (
         <Handle
           type="source"
@@ -202,11 +282,18 @@ function CanvasEditor({
   onRemove,
   onUndo,
   canUndo,
+  readOnly = false,
 }: VisualCanvasProps) {
+  const editor = useRef<HTMLElement>(null);
   const region = useRef<HTMLDivElement>(null);
   const addMenu = useRef<HTMLDivElement>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [vertical, setVertical] = useState(() => window.innerWidth <= 760);
+  const [mobileMap, setMobileMap] = useState(false);
+  const showBlocks = vertical && !mobileMap;
+  useEffect(() => {
+    if (readOnly) setAddOpen(false);
+  }, [readOnly]);
   const [colorMode, setColorMode] = useState<"light" | "dark">(() =>
     document.documentElement.dataset.theme === "dark" ? "dark" : "light",
   );
@@ -227,7 +314,8 @@ function CanvasEditor({
   const addBlock = (
     kind: FlowNode["type"],
     position?: { x: number; y: number },
-  ) =>
+  ) => {
+    if (readOnly) return;
     onAdd(
       kind,
       position,
@@ -238,6 +326,7 @@ function CanvasEditor({
         height: node.measured?.height,
       })),
     );
+  };
   const fitFrame = useRef<number | undefined>(undefined);
   const fit = useCallback(
     (animate = false) => {
@@ -292,22 +381,23 @@ function CanvasEditor({
           ...summaries[node.id],
           kind: node.type,
           vertical,
+          readOnly,
           edit: () => onEdit(node.id),
         },
         ariaLabel: `${labels[node.type]}: ${summaries[node.id]?.value || labels[node.type]}. Press Tab to edit.`,
       })),
     );
-  }, [flow.nodes, summaries, selected, vertical, onEdit, setNodes]);
+  }, [flow.nodes, summaries, selected, vertical, readOnly, onEdit, setNodes]);
   useEffect(() => {
     if (initialized) queueFit();
-  }, [initialized, flow.nodes.length, queueFit]);
+  }, [initialized, flow.nodes.length, showBlocks, queueFit]);
   useEffect(() => {
     const observer = new ResizeObserver(() => {
-      const width = region.current?.clientWidth || 900;
+      const width = editor.current?.clientWidth || 900;
       setVertical(width < 600);
       queueFit();
     });
-    if (region.current) observer.observe(region.current);
+    if (editor.current) observer.observe(editor.current);
     const theme = new MutationObserver(() =>
       setColorMode(
         document.documentElement.dataset.theme === "dark" ? "dark" : "light",
@@ -372,6 +462,7 @@ function CanvasEditor({
   const changed: OnNodesChange<CanvasNode> = useCallback(
     (changes) => {
       applyNodesChange(changes);
+      if (readOnly) return;
       const positions = changes
         .getByType("position")
         .filter((change) => change.position);
@@ -390,9 +481,10 @@ function CanvasEditor({
         .find((change) => change.selected);
       if (picked) onSelect(picked.id);
     },
-    [applyNodesChange, flow, onChange, onSelect],
+    [applyNodesChange, flow, readOnly, onChange, onSelect],
   );
   const connect = (connection: Connection) => {
+    if (readOnly) return;
     if (
       !canConnectFlow(
         connection.source,
@@ -421,8 +513,11 @@ function CanvasEditor({
   };
   return (
     <section
+      ref={editor}
       className="visual-editor freeform-editor"
       aria-label="Visual rule editor"
+      aria-busy={readOnly || undefined}
+      data-read-only={readOnly || undefined}
     >
       <div className="flow-toolbar">
         <div className="flow-add-menu" ref={addMenu}>
@@ -432,6 +527,7 @@ function CanvasEditor({
             onClick={() => setAddOpen((value) => !value)}
             aria-expanded={addOpen}
             aria-controls="flow-add-panel"
+            disabled={readOnly}
           >
             <Plus size={17} aria-hidden="true" />
             Add block
@@ -456,7 +552,8 @@ function CanvasEditor({
                       type="button"
                       key={kind}
                       className={`palette-block palette-${kind}`}
-                      draggable
+                      disabled={readOnly}
+                      draggable={!readOnly}
                       onDragStart={(event) => {
                         event.dataTransfer.setData(
                           "application/oskren-flow-block",
@@ -479,34 +576,66 @@ function CanvasEditor({
           )}
         </div>
         <div className="flow-toolbar-actions">
+          {vertical && (
+            <button
+              type="button"
+              className="secondary flow-view-toggle"
+              onClick={() => setMobileMap((value) => !value)}
+              aria-label={showBlocks ? "Show rule map" : "Show readable blocks"}
+            >
+              {showBlocks ? (
+                <Workflow size={18} aria-hidden="true" />
+              ) : (
+                <List size={18} aria-hidden="true" />
+              )}
+              {showBlocks ? "Map" : "Blocks"}
+            </button>
+          )}
           {canUndo && (
             <button
               type="button"
               className="secondary icon-tool"
               onClick={onUndo}
               aria-label="Undo removal"
+              disabled={readOnly}
               title="Undo removal"
             >
               <Undo2 size={17} aria-hidden="true" />
             </button>
           )}
-          <button
-            type="button"
-            className="secondary icon-tool"
-            onClick={() => {
-              onChange(arrangeFlow(flow, vertical));
-              queueFit();
-            }}
-            aria-label="Arrange blocks"
-            title="Arrange blocks"
-          >
-            <Workflow size={18} aria-hidden="true" />
-          </button>
+          {!showBlocks && (
+            <button
+              type="button"
+              className="secondary icon-tool"
+              onClick={() => {
+                onChange(arrangeFlow(flow, vertical));
+                queueFit();
+              }}
+              aria-label="Arrange blocks"
+              disabled={readOnly}
+              title="Arrange blocks"
+            >
+              <Workflow size={18} aria-hidden="true" />
+            </button>
+          )}
         </div>
       </div>
       <div className="flow-workspace">
+        <div hidden={!showBlocks}>
+          <FlowBlockList
+            flow={flow}
+            summaries={summaries}
+            selected={selected}
+            readOnly={readOnly}
+            onEdit={(id) => {
+              onSelect(id);
+              onEdit(id);
+            }}
+          />
+        </div>
         <div
           className="flow-region"
+          hidden={showBlocks}
           ref={region}
           onDragOver={(event) => {
             event.preventDefault();
@@ -514,6 +643,7 @@ function CanvasEditor({
           }}
           onDrop={(event) => {
             event.preventDefault();
+            if (readOnly) return;
             const kind = event.dataTransfer.getData(
               "application/oskren-flow-block",
             ) as FlowNode["type"];
@@ -535,6 +665,7 @@ function CanvasEditor({
             nodeTypes={nodeTypes}
             onNodesChange={changed}
             onEdgesChange={(changes) => {
+              if (readOnly) return;
               applyEdgesChange(changes);
               const removed = new Set(
                 changes.getByType("remove").map((change) => change.id),
@@ -555,12 +686,18 @@ function CanvasEditor({
               )
             }
             onNodeClick={(_, node) => {
+              if (readOnly) return;
               onSelect(node.id);
               onEdit(node.id);
             }}
             onNodesDelete={(removed) =>
-              onRemove(removed.map((node) => node.id))
+              !readOnly && onRemove(removed.map((node) => node.id))
             }
+            nodesDraggable={!readOnly}
+            nodesConnectable={!readOnly}
+            nodesFocusable={!readOnly}
+            edgesFocusable={!readOnly}
+            elementsSelectable={!readOnly}
             fitView
             minZoom={0.35}
             maxZoom={1.5}
@@ -568,7 +705,9 @@ function CanvasEditor({
             snapGrid={[16, 16]}
             forceColorMode={colorMode}
             preventScrolling={false}
-            deleteKeyCode={["Backspace", "Delete"]}
+            deleteKeyCode={
+              showBlocks || readOnly ? null : ["Backspace", "Delete"]
+            }
             ariaLabelConfig={{
               "node.a11yDescription.default":
                 "Use arrow keys to move. Tab to edit. Connections can also be edited in block settings.",

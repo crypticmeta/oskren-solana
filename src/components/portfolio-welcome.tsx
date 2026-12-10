@@ -2,8 +2,18 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowDown, ArrowRight, Radio, Tag, Wallet, Zap } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowDownLeft,
+  ArrowRight,
+  ArrowUpRight,
+  GitBranch,
+  Radio,
+  Tag,
+  Wallet,
+} from "lucide-react";
 import type { AppState, SaleBasisPoints } from "@/core/types";
+import { INTRO_EXAMPLE } from "@/core/intro-example";
 import { isPriceFresh, money, time } from "@/client/format";
 import { encodeRuleTemplate } from "@/client/rule-templates";
 import { AssetMark } from "./portfolio-view";
@@ -23,35 +33,19 @@ export function PortfolioWelcome({
   busy: boolean;
   executionMode: "paper" | "wallet";
 }) {
-  const [sellBps, setSellBps] = useState<SaleBasisPoints>(5000);
-  const currentBtc = state.prices.bitcoin;
-  const exampleThreshold =
-    currentBtc?.priceUsd &&
-    isPriceFresh(currentBtc, state.market.maxObservationAgeSeconds)
-      ? currentBtc.priceUsd
-      : null;
-  const ruleUrl = exampleThreshold
-    ? `/rules?mode=${executionMode === "wallet" ? "live" : "demo"}#rule=${encodeRuleTemplate(
-        {
-          version: 2,
-          signalId: "bitcoin",
-          operator: "lte",
-          threshold: exampleThreshold,
-          sellBps,
-          basket: {
-            name: "Speculative",
-            assetIds: ["jupiter-exchange-solana", "bonk", "dogwifcoin"],
-          },
-        },
-      )}`
-    : `/rules?mode=${executionMode === "wallet" ? "live" : "demo"}`;
-  const bitcoin = state.assets.find((asset) => asset.id === "bitcoin")!;
-  const btcPrice = state.prices.bitcoin;
-  const btcFresh =
+  const [sellBps, setSellBps] = useState<SaleBasisPoints>(
+    INTRO_EXAMPLE.sellBps,
+  );
+  const ruleUrl = `/rules?mode=${executionMode === "wallet" ? "live" : "demo"}#rule=${encodeRuleTemplate({ ...INTRO_EXAMPLE, sellBps })}`;
+  const signal = state.assets.find(
+    (asset) => asset.id === INTRO_EXAMPLE.signalId,
+  )!;
+  const signalPrice = state.prices[signal.id];
+  const signalFresh =
     state.market.mode === "live" &&
-    btcPrice?.source === "coingecko" &&
-    isPriceFresh(btcPrice, state.market.maxObservationAgeSeconds) &&
-    !!btcPrice.priceUsd;
+    signalPrice?.source === "coingecko" &&
+    isPriceFresh(signalPrice, state.market.maxObservationAgeSeconds) &&
+    !!signalPrice.priceUsd;
   const pending =
     state.market.mode === "live" &&
     !state.market.updatedAt &&
@@ -65,10 +59,19 @@ export function PortfolioWelcome({
           <p className="welcome-description">
             {executionMode === "wallet"
               ? "Set a price condition and choose what to buy or sell. Connect your wallet to use your holdings and approve real swaps."
-              : "Try price-based rules with live data and simulated trades. Connect your wallet to practice with your holdings."}
+              : "Try a rule with live prices and simulated trades using sample holdings. No wallet needed."}
           </p>
           <div className="welcome-actions">
-            <button onClick={connect} disabled={busy}>
+            {executionMode === "paper" && (
+              <Link href={ruleUrl} className="button">
+                Try sample rule <ArrowRight size={18} aria-hidden="true" />
+              </Link>
+            )}
+            <button
+              className={executionMode === "paper" ? "secondary" : undefined}
+              onClick={connect}
+              disabled={busy}
+            >
               <Wallet size={18} aria-hidden="true" />
               {busy ? "Connecting…" : "Connect your wallet"}
             </button>
@@ -77,11 +80,11 @@ export function PortfolioWelcome({
 
         <figure
           className="welcome-rule"
-          aria-label="Interactive example sell rule"
+          aria-label="Illustrative Solana rule with independent Buy and Sell actions"
         >
           <figcaption>
-            <strong>Example rule</strong>
-            <span>Example · no trade</span>
+            <strong>Illustrative rule</strong>
+            <span>Not activated</span>
           </figcaption>
           <div className="welcome-rule-body">
             <div className="welcome-rule-step welcome-signal">
@@ -89,23 +92,23 @@ export function PortfolioWelcome({
                 <Radio size={16} aria-hidden="true" /> Signal
               </span>
               <div className="welcome-signal-value">
-                <AssetMark asset={bitcoin} />
+                <AssetMark asset={signal} />
                 <div>
-                  <strong>Bitcoin</strong>
-                  <small>Watch BTC</small>
+                  <strong>{signal.name}</strong>
+                  <small>Watch {signal.symbol}</small>
                 </div>
                 <div className="welcome-signal-price">
-                  {btcFresh ? (
-                    <strong>{money(btcPrice.priceUsd!, true)}</strong>
+                  {signalFresh ? (
+                    <strong>{money(signalPrice.priceUsd!, true)}</strong>
                   ) : pending ? (
                     <span
                       className="skeleton-bone inline-price-skeleton"
-                      aria-label="Loading Bitcoin price"
+                      aria-label={`Loading ${signal.name} price`}
                     />
                   ) : (
                     <small>Price unavailable</small>
                   )}
-                  {btcFresh && <small>Live CoinGecko price</small>}
+                  {signalFresh && <small>Live CoinGecko price</small>}
                 </div>
               </div>
             </div>
@@ -118,38 +121,42 @@ export function PortfolioWelcome({
               <span className="welcome-block-label">
                 <Tag size={16} aria-hidden="true" /> Condition
               </span>
-              <strong>
-                {exampleThreshold
-                  ? `At or below ${money(exampleThreshold, true)}`
-                  : "Choose a trigger price"}
-              </strong>
-              <small>
-                {exampleThreshold
-                  ? "Current price"
-                  : "Set your price in the builder"}
-              </small>
+              <strong>At or above {money(INTRO_EXAMPLE.threshold)}</strong>
+              <small>Illustrative trigger price</small>
             </div>
-            <ArrowDown
-              className="welcome-connector"
-              size={22}
-              aria-hidden="true"
-            />
-            <div className="welcome-rule-step welcome-exit">
-              <span className="welcome-block-label">
-                <Zap size={16} aria-hidden="true" /> Sell
-              </span>
-              <strong>Sell {sellBps / 100}% of a basket</strong>
-              <small>JUP + BONK + WIF → USDC</small>
-              <SegmentedChoice<SaleBasisPoints>
-                label="Example percentage to sell"
-                value={sellBps}
-                onChange={setSellBps}
-                options={[
-                  { value: 2500, label: "25%" },
-                  { value: 5000, label: "50%" },
-                  { value: 10000, label: "100%" },
-                ]}
-              />
+            <p className="welcome-branch-label">
+              <GitBranch size={18} aria-hidden="true" /> Independent actions
+            </p>
+            <div className="welcome-action-branches">
+              <div className="welcome-rule-step welcome-entry">
+                <span className="welcome-block-label">
+                  <ArrowDownLeft size={16} aria-hidden="true" /> Buy
+                </span>
+                <strong>
+                  Buy {INTRO_EXAMPLE.entryBasket.name} with{" "}
+                  {INTRO_EXAMPLE.budgetUsdc} USDC
+                </strong>
+                <small>Uses existing USDC</small>
+              </div>
+              <div className="welcome-rule-step welcome-exit">
+                <span className="welcome-block-label">
+                  <ArrowUpRight size={16} aria-hidden="true" /> Sell
+                </span>
+                <strong>
+                  Sell {sellBps / 100}% of {INTRO_EXAMPLE.basket.name}
+                </strong>
+                <small>Receive USDC</small>
+                <SegmentedChoice<SaleBasisPoints>
+                  label={`Percentage of ${INTRO_EXAMPLE.basket.name} to sell`}
+                  value={sellBps}
+                  onChange={setSellBps}
+                  options={[
+                    { value: 2500, label: "25%" },
+                    { value: 5000, label: "50%" },
+                    { value: 10000, label: "100%" },
+                  ]}
+                />
+              </div>
             </div>
           </div>
           <Link href={ruleUrl} className="welcome-open-rule">

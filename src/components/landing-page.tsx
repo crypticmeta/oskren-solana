@@ -27,10 +27,10 @@ function Brand() {
 }
 const workflow = [
   {
-    title: "Connect your wallet",
+    title: "Choose Demo or Live",
     icon: Wallet,
     answer:
-      "Connect a Solana wallet to use its supported holdings. You can also explore Demo with sample holdings.",
+      "Try Demo with sample holdings, no wallet needed. For Live, connect a Solana wallet to use its supported holdings and approve real swaps.",
   },
   {
     title: "Set your rule",
