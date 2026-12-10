@@ -26,7 +26,7 @@ A public landing page introduces the product; the app contains Portfolio, Rules,
 - Signal assets and trade targets are independent. Actions are one-shot and independent, with partial completion possible.
 - Missing or stale data blocks affected evaluations. A redesign must not imply guaranteed fills, profit, recurring rules or unattended trading.
 - Preserve light/dark themes, mobile navigation, accessibility, reduced motion and clear recovery states.
-- Redesign is local implementation; public deployment and social posts are separate actions.
+- Public deployment and social posts require separate user authorization.
 
 ## Brand Commitments
 

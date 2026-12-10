@@ -49,6 +49,16 @@ The Codex in-app browser verified copying a completed Demo plan, updating a draf
 
 Deployed to [Plans](https://app.oskren.space/plans) on **9 December 2026**, as release `20261209T131456Z-f5a2950d9d41`, from application commit `62e5d31`. Public in-app browser checks confirmed legacy Demo copy conversion, preserving the original results, saving an edited draft under the same plan ID without increasing the plan count, reopening the updated settings, cancellation and a 390px editor without horizontal page overflow. All **20 sampled rollout checks** and **17 independent production checks** passed, including healthy services, fresh market data and preserved database/runtime settings. Production browser mutations used only an anonymous Demo draft; no real wallet plan was changed or activated.
 
+## Midnight lines redesign release
+
+The landing page and full app redesign were deployed on **10 December 2026** to [oskren.space](https://oskren.space) and [app.oskren.space](https://app.oskren.space), as release `20261210T114213Z-17e89e30874b`, from application commit `a86a2c6`. The original logo is unchanged. The illustrative landing rule watches SOL at or above $200, buys JUP with 50 USDC and independently sells 25% of BONK.
+
+Before release, the full test run passed 553 of 554 tests; the worker scheduling case exceeded its default 15-second limit. Both scheduling tests passed in an isolated 19.54-second run with a 60-second limit. TypeScript, formatting and the production image build passed. The upstream font license retains its original whitespace.
+
+Public browser checks confirmed the landing controls update the Demo link, the shared Solana example opens with matching independent graph actions, and the condition editor opens and restores focus when closed. Desktop and 390px layouts were checked. The landing host's static asset matcher was extended to include `/fonts/*`; browser checks then confirmed the self-hosted typeface loaded. No plan was saved or activated, and no wallet signature or funded trade was performed.
+
+All **22 sampled rollout availability checks**, **17 final independent production checks** and **7 public content/asset checks** passed. Services were healthy, market observations were fresh, and the database container, runtime settings and 28 unrelated containers were preserved. The only proxy configuration change was the font asset path.
+
 ## Remaining acceptance work
 
 - Complete a real user-wallet connect/sign/import flow and its rejection/recovery states on the supported providers/devices.
