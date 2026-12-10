@@ -59,6 +59,14 @@ Public browser checks confirmed the landing controls update the Demo link, the s
 
 All **22 sampled rollout availability checks**, **17 final independent production checks** and **7 public content/asset checks** passed. Services were healthy, market observations were fresh, and the database container, runtime settings and 28 unrelated containers were preserved. The only proxy configuration change was the font asset path.
 
+## Full UI and UX audit follow-up
+
+Deployed on **10 December 2026** as release `20261210T142434Z-6d4d07a5d5f8`, from application commit `3b0671f`. The audit covered the landing page, Portfolio, Rules, Plans and Activity on desktop and emulated mobile, with both themes and representative synthetic Live outcome states.
+
+Demo onboarding now leads with the wallet-free sample rule; introductory settings share the same Solana example across the product. Narrow rule editors offer readable Blocks and an optional Map without rewriting graph positions. Field errors remain beside their inputs, control boundaries have stronger contrast, and pending saves pause editing while preserving drafts and offering delayed guidance. Phone plan headers and Activity amounts reflow within the viewport. Activity uses neutral input labels so failed items do not imply funds were spent or sold. The original logo and line-based visual identity are preserved.
+
+All **564 tests across 49 files**, TypeScript, formatting and the production image build passed. All **20 sampled availability checks**, **17 independent production checks** and **7 public content/asset checks** passed. Public browser checks verified the sample CTA, readable blocks, invalid-budget recovery and Activity tables fitting their 301px mobile content area. A controlled slow-save test used only a local Demo draft. No production plan was saved or activated and no wallet signature or funded trade was performed. Physical touch devices and Safari remain untested.
+
 ## Remaining acceptance work
 
 - Complete a real user-wallet connect/sign/import flow and its rejection/recovery states on the supported providers/devices.
