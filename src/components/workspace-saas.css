@@ -1,0 +1,467 @@
+/* Whole-product SaaS shell. Feature styles retain their functional state rules. */
+.app-shell {
+  font-size: 14px;
+  line-height: 1.5;
+}
+.app-shell .sidebar {
+  padding: 0 12px;
+}
+.app-shell .wordmark {
+  height: 76px;
+  padding: 0 10px;
+  border-bottom: 0;
+  gap: 8px;
+  font-size: 24px;
+  font-weight: 650;
+  letter-spacing: -0.04em;
+}
+.app-shell .oskren-mark {
+  width: 32px;
+  height: 32px;
+  flex-basis: 32px;
+  padding: 3px;
+}
+.app-shell .oskren-mark img {
+  width: 26px;
+  height: 26px;
+}
+.app-shell .sidebar nav {
+  padding: 14px 0;
+  gap: 5px;
+}
+.app-shell .nav-item {
+  min-height: 44px;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  color: var(--sidebar-muted);
+  font-size: 13px;
+  font-weight: 500;
+  transition:
+    background 160ms ease,
+    color 160ms ease;
+}
+.app-shell .nav-item.selected,
+.app-shell .nav-item:hover {
+  color: var(--sidebar-ink);
+}
+.sidebar-product-link {
+  margin-top: auto;
+  margin-bottom: 20px;
+  padding: 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--sidebar-muted);
+  font-size: 12px;
+  border-radius: 8px;
+}
+.sidebar-product-link:hover {
+  background: var(--sidebar-selected);
+  color: var(--sidebar-ink);
+}
+.app-shell.navigation-collapsed .wordmark {
+  justify-content: center;
+  padding: 0;
+}
+.app-shell.navigation-collapsed .sidebar-product-link {
+  justify-content: center;
+}
+.app-shell.navigation-collapsed .sidebar-product-link span {
+  display: none;
+}
+.app-shell .topbar {
+  height: 64px;
+  padding-inline: 32px;
+  gap: 16px;
+}
+.app-shell .workspace-heading {
+  gap: 16px;
+}
+.app-shell .navigation-toggle {
+  border-color: transparent;
+  color: var(--muted);
+  background: transparent;
+  width: 36px;
+  min-height: 40px;
+  padding: 8px;
+}
+.app-shell .navigation-toggle:hover {
+  color: var(--ink);
+  background: var(--surface-raised);
+}
+.app-shell .breadcrumb {
+  font-size: 13px;
+}
+.app-shell .breadcrumb strong {
+  font-weight: 500;
+}
+.app-shell .header-actions {
+  gap: 10px;
+}
+.app-shell .header-actions .header-wallet {
+  min-height: 40px;
+  font-size: 12px;
+  padding: 9px 14px;
+  border-radius: 8px;
+}
+.app-shell .header-actions .theme-toggle {
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
+  min-width: 40px;
+  padding: 9px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.app-shell .header-actions .theme-toggle:hover {
+  background: var(--surface-raised);
+  color: var(--ink);
+}
+.app-shell .execution-mode-switch {
+  border: 0;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--surface-raised);
+}
+.execution-mode-label {
+  color: var(--muted);
+  padding-inline: 8px 12px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.app-shell .execution-mode-switch button {
+  min-height: 32px;
+  padding: 6px 10px;
+  min-width: 52px;
+  font-size: 12px;
+  border-radius: 6px;
+}
+.app-shell .execution-mode-switch button[aria-pressed="true"] {
+  background: var(--surface);
+  border-color: var(--border);
+}
+.app-shell .main-content {
+  padding: 32px 32px 20px;
+  max-width: 1440px;
+}
+.app-shell .page-title,
+.app-shell .rule-playground .visual-builder-title {
+  align-items: center;
+  gap: 16px;
+  margin: 0 0 24px;
+}
+.app-shell :is(.page-title h1, .visual-builder-title h1) {
+  font-size: 28px;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+}
+.app-shell .page-title p {
+  margin-top: 7px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.app-shell button,
+.app-shell .button {
+  font-weight: 550;
+}
+.app-shell .page-title .button,
+.app-shell .builder-header-actions > button {
+  font-size: 13px;
+  min-height: 40px;
+  padding: 9px 14px;
+}
+.app-shell .builder-header-actions > .icon-only {
+  width: 40px;
+  padding: 9px;
+}
+.app-shell .panel {
+  border-color: var(--border);
+  border-radius: 12px;
+  box-shadow: none;
+}
+.app-shell .panel-heading {
+  padding: 18px 20px;
+}
+.app-shell .panel-heading h2,
+.app-shell .section-heading h2 {
+  font-size: 16px;
+  letter-spacing: -0.02em;
+  font-weight: 600;
+}
+.app-shell table {
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+}
+.app-shell th {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.app-shell td {
+  font-size: 14px;
+}
+.app-shell .empty-state {
+  padding: 64px 24px;
+  min-height: 300px;
+}
+.app-shell .empty-state h2 {
+  font-size: 20px;
+  line-height: 1.35;
+  font-weight: 550;
+  letter-spacing: -0.025em;
+}
+.app-shell .empty-state p {
+  max-width: 42ch;
+  font-size: 14px;
+}
+.app-shell .workspace-footer {
+  gap: 16px;
+  padding-top: 24px;
+  margin-top: 24px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+}
+.app-shell :is(.workspace-footer small, .workspace-footer button) {
+  font-size: 12px;
+}
+.app-shell .visual-editor,
+.app-shell .rule-settings-modal {
+  --flow-signal: var(--primary);
+  --flow-signal-surface: var(--selected);
+  --flow-canvas: var(--surface);
+  --flow-dot: var(--border);
+}
+:root[data-theme="dark"] :is(.app-shell .visual-editor, .rule-settings-modal) {
+  --flow-signal: var(--primary);
+  --flow-signal-surface: var(--selected);
+  --flow-canvas: var(--surface);
+  --flow-dot: var(--border);
+}
+.app-shell .visual-editor {
+  border-color: var(--border);
+  border-radius: 12px;
+}
+.app-shell .flow-toolbar {
+  min-height: 60px;
+  padding: 9px 12px;
+}
+.app-shell .flow-region {
+  height: clamp(440px, 57vh, 660px);
+  border-radius: 0 0 12px 12px;
+}
+.app-shell .flow-card {
+  min-height: 110px;
+  border-color: var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.app-shell .flow-card.is-selected {
+  border-color: var(--node-accent);
+  outline: 1px solid var(--node-accent);
+}
+.app-shell .flow-card-header {
+  padding: 12px 14px 0;
+}
+.app-shell .flow-card-header > span {
+  font-size: 12px;
+  font-weight: 550;
+}
+.app-shell .visual-editor .flow-card .flow-value {
+  min-height: 58px;
+  padding-block: 8px;
+  margin-bottom: 6px;
+}
+.app-shell .flow-value strong {
+  font-size: 15px;
+  font-weight: 550;
+  letter-spacing: -0.02em;
+}
+.app-shell .flow-value small {
+  font-size: 12px;
+}
+.app-shell .flow-token {
+  background: var(--surface-raised);
+}
+.app-shell .flow-block-list {
+  gap: 8px;
+  padding: 12px;
+}
+.app-shell .flow-block-list .flow-card {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  align-items: center;
+  gap: 2px 12px;
+  padding: 10px 12px;
+  min-height: 0;
+}
+.app-shell .flow-block-list .flow-card-header {
+  padding: 0;
+  gap: 7px;
+}
+.app-shell .visual-editor .flow-block-list .flow-value {
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 0;
+  gap: 10px;
+}
+.app-shell .flow-block-list .flow-list-connection {
+  grid-column: 2;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.app-shell .builder-data-context {
+  font-size: 12px;
+  margin-top: 14px;
+}
+.app-shell .flow-rule-summary {
+  font-size: 13px;
+  line-height: 1.6;
+}
+.app-shell .builder-diagnostics {
+  border-color: var(--border);
+}
+.modal {
+  border-color: var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.modal .modal-header h2 {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+.modal :is(input, select, textarea) {
+  font-size: 14px;
+  border-radius: 8px;
+}
+.modal .form-actions {
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+@media (max-width: 1100px) and (min-width: 761px) {
+  .app-shell .main-content {
+    padding: 28px 24px 20px;
+  }
+  .app-shell .topbar {
+    padding-inline: 24px;
+  }
+}
+@media (max-width: 760px) {
+  .app-shell .topbar {
+    height: auto;
+    min-height: calc(64px + env(safe-area-inset-top, 0px));
+    padding: env(safe-area-inset-top, 0px) 12px 0;
+    gap: 8px;
+  }
+  .app-shell .mobile-wordmark {
+    font-size: 19px;
+    font-weight: 650;
+    letter-spacing: -0.04em;
+  }
+  .app-shell .mobile-wordmark .oskren-mark {
+    width: 24px;
+    height: 24px;
+    flex-basis: 24px;
+  }
+  .app-shell .mobile-wordmark .oskren-mark img {
+    width: 20px;
+    height: 20px;
+  }
+  .app-shell .execution-mode-label {
+    display: none;
+  }
+  .app-shell .header-actions {
+    gap: 4px;
+  }
+  .app-shell .header-actions .execution-mode-switch button {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 7px;
+  }
+  .app-shell .header-actions > .header-wallet,
+  .app-shell .header-actions > .theme-toggle {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 11px;
+  }
+  .app-shell .main-content {
+    padding: 24px 16px 16px;
+  }
+  .app-shell :is(.page-title h1, .visual-builder-title h1) {
+    font-size: 24px;
+  }
+  .app-shell .page-title,
+  .app-shell .rule-playground .visual-builder-title {
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+  .app-shell .builder-header-actions > button {
+    min-height: 44px;
+    padding: 10px 12px;
+    font-size: 12px;
+  }
+  .app-shell .builder-header-actions > .icon-only {
+    width: 44px;
+  }
+  .app-shell .visual-editor .flow-block-list .flow-value {
+    gap: 8px;
+  }
+  .app-shell .flow-block-list .flow-card {
+    grid-template-columns: 76px minmax(0, 1fr);
+    gap: 2px 8px;
+  }
+  .app-shell .flow-block-list .flow-card-header {
+    align-items: flex-start;
+  }
+  .app-shell .flow-block-list .flow-card-header > svg {
+    width: 14px;
+    height: 16px;
+  }
+  .app-shell .flow-block-list .flow-card-header > span {
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .app-shell .flow-block-list .flow-token {
+    width: 26px;
+    height: 26px;
+    flex-basis: 26px;
+  }
+  .app-shell .flow-block-list .flow-token img {
+    width: 26px;
+    height: 26px;
+  }
+  .app-shell .flow-block-list .flow-value strong {
+    font-size: 13px;
+  }
+  .app-shell .workspace-footer {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+    margin-top: 24px;
+  }
+  .app-shell .empty-state {
+    min-height: 280px;
+    padding: 40px 20px;
+  }
+  .app-shell .mobile-tab {
+    min-height: 48px;
+    border-radius: 8px;
+    font-size: 11px;
+  }
+  .app-shell .mobile-tab.selected {
+    color: var(--primary);
+    background: var(--selected);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-shell :is(.nav-item, .flow-card, .flow-region .react-flow__edge-path) {
+    transition: none;
+  }
+}

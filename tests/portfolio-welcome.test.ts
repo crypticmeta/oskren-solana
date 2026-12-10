@@ -14,8 +14,6 @@ function renderWelcome(
     createElement(PortfolioWelcome, {
       state,
       executionMode,
-      connect: () => {},
-      busy: false,
     }),
   );
 }
@@ -30,10 +28,8 @@ describe("Portfolio introductory rule", () => {
   it("offers the canonical sample rule before wallet connection in Demo", () => {
     const html = renderWelcome("paper");
     expect(html).toContain("No wallet needed.");
-    expect(html.indexOf("Try sample rule")).toBeLessThan(
-      html.indexOf("Connect your wallet"),
-    );
-    expect(html).toContain('<button class="secondary"');
+    expect(html).toContain("Try sample rule");
+    expect(html).not.toContain("Connect your wallet</button>");
     expect(html).toContain("Illustrative trigger price");
     expect(html).toContain("Independent actions");
     expect(html).toContain("Buy JUP with 50 USDC");
@@ -53,10 +49,10 @@ describe("Portfolio introductory rule", () => {
     }
   });
 
-  it("keeps wallet connection primary in Live and opens reviewable settings", () => {
+  it("leaves wallet connection to the shared header in Live and opens reviewable settings", () => {
     const html = renderWelcome("wallet");
     expect(html).not.toContain("Try sample rule");
-    expect(html).toContain("Connect your wallet");
+    expect(html).not.toContain("Connect your wallet</button>");
     expect(html).toContain("approve real swaps");
     expect(html).not.toContain('<button class="secondary"');
     const links = ruleLinks(html);

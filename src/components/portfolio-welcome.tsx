@@ -10,7 +10,6 @@ import {
   GitBranch,
   Radio,
   Tag,
-  Wallet,
 } from "lucide-react";
 import type { AppState, SaleBasisPoints } from "@/core/types";
 import { INTRO_EXAMPLE } from "@/core/intro-example";
@@ -24,13 +23,9 @@ import "./portfolio-welcome.css";
 /** A product preview, never a substitute for a connected wallet's balances. */
 export function PortfolioWelcome({
   state,
-  connect,
-  busy,
   executionMode,
 }: {
   state: AppState;
-  connect: () => void;
-  busy: boolean;
   executionMode: "paper" | "wallet";
 }) {
   const [sellBps, setSellBps] = useState<SaleBasisPoints>(
@@ -55,27 +50,19 @@ export function PortfolioWelcome({
     <div className="portfolio-welcome">
       <section className="welcome-intro" aria-labelledby="welcome-title">
         <div className="welcome-copy">
-          <h1 id="welcome-title">Plan your next trade.</h1>
+          <h1 id="welcome-title">Portfolio</h1>
           <p className="welcome-description">
             {executionMode === "wallet"
               ? "Set a price condition and choose what to buy or sell. Connect your wallet to use your holdings and approve real swaps."
               : "Try a rule with live prices and simulated trades using sample holdings. No wallet needed."}
           </p>
-          <div className="welcome-actions">
-            {executionMode === "paper" && (
+          {executionMode === "paper" && (
+            <div className="welcome-actions">
               <Link href={ruleUrl} className="button">
                 Try sample rule <ArrowRight size={18} aria-hidden="true" />
               </Link>
-            )}
-            <button
-              className={executionMode === "paper" ? "secondary" : undefined}
-              onClick={connect}
-              disabled={busy}
-            >
-              <Wallet size={18} aria-hidden="true" />
-              {busy ? "Connecting…" : "Connect your wallet"}
-            </button>
-          </div>
+            </div>
+          )}
         </div>
 
         <figure
@@ -83,8 +70,8 @@ export function PortfolioWelcome({
           aria-label="Illustrative Solana rule with independent Buy and Sell actions"
         >
           <figcaption>
-            <strong>Illustrative rule</strong>
-            <span>Not activated</span>
+            <strong>Try a sample rule</strong>
+            <span>Illustrative · Not activated</span>
           </figcaption>
           <div className="welcome-rule-body">
             <div className="welcome-rule-step welcome-signal">

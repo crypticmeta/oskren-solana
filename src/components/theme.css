@@ -14,18 +14,18 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --background: #071427;
-  --surface: #102039;
-  --surface-raised: #172c47;
-  --ink: #f0f5fc;
-  --muted: #abbdd3;
-  --border: #334963;
-  --control-border: #7187a4;
-  --primary: #6b9eff;
-  --primary-hover: #a0c1ff;
-  --selected: #19345a;
-  --button-bg: #3168e8;
-  --button-hover: #346de8;
+  --background: #101115;
+  --surface: #191b21;
+  --surface-raised: #22252d;
+  --ink: #f1f3f7;
+  --muted: #a5adbc;
+  --border: #343944;
+  --control-border: #707a8c;
+  --primary: #a2b8ff;
+  --primary-hover: #c3d0ff;
+  --selected: #252d49;
+  --button-bg: #315bea;
+  --button-hover: #3f68f4;
   --button-ink: #fff;
   --danger: #ffaaa0;
   --danger-bg: #3b252c;
@@ -37,6 +37,6 @@
   --warning-bg: #3b321f;
   --warning-ink: #f1d18b;
   --warning-line: #a88b4e;
-  --focus-ring: #86b3ff;
-  --skeleton-base: #203650;
+  --focus-ring: #a2b8ff;
+  --skeleton-base: #2d313b;
 }

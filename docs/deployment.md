@@ -27,7 +27,7 @@ Edit `runtime.env` locally:
 
 Never commit `runtime.env` or paste its contents into an issue. Configure the reverse proxy for HTTPS and the same application origin. The included Oskren marketing links/metadata target the Oskren domains; adapt branding and marketing routing for a separate installation.
 
-If the landing hostname restricts static asset paths, include `/fonts/*` alongside `/_next/*`, `/brand/*` and `/social/*`. The landing page and app use the self-hosted Atkinson Hyperlegible Next font; verify the font response on both hostnames after deployment.
+If the landing hostname restricts static asset paths, include `/fonts/*` alongside `/_next/*`, `/brand/*` and `/social/*`. The landing page and app use the self-hosted Geist Variable font bundled under `/_next/static/media/`; verify the font response on both hostnames after deployment. Retain `/fonts/*` routing for older assets and cached clients.
 
 ## Build and start
 

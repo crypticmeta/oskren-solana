@@ -14,6 +14,7 @@ import {
   shortAddress,
   time,
 } from "@/client/format";
+import "./portfolio-view.css";
 
 export function AssetMark({ asset }: { asset: Asset }) {
   const [failedUrl, setFailedUrl] = useState("");
@@ -73,7 +74,7 @@ export function PortfolioView({
     portfolio.walletAddress !== state.walletAddress
   )
     return (
-      <>
+      <div className="portfolio-dashboard">
         <div className="page-title">
           <div>
             <h1>Portfolio</h1>
@@ -140,7 +141,7 @@ export function PortfolioView({
             </p>
           )}
         </section>
-      </>
+      </div>
     );
   const pricesLoading =
     state.market.mode === "live" &&
@@ -180,7 +181,7 @@ export function PortfolioView({
     ["active", "paused", "triggered"].includes(plan.status),
   ).length;
   return (
-    <>
+    <div className="portfolio-dashboard">
       <div className="page-title">
         <div>
           <h1>Portfolio</h1>
@@ -196,7 +197,7 @@ export function PortfolioView({
             Refresh balances
           </button>
           <Link className="button" href="/rules">
-            <Plus size={19} />
+            <Plus size={19} aria-hidden="true" />
             Create plan
           </Link>
         </div>
@@ -221,7 +222,12 @@ export function PortfolioView({
         </span>
       </div>
       <section className="portfolio-overview" aria-label="Portfolio summary">
-        <div>
+        <div className="portfolio-total">
+          <p>
+            {walletSnapshot
+              ? "Supported holdings value"
+              : "Simulated portfolio value"}
+          </p>
           <div className="large-number">
             {pricesLoading ? (
               <span
@@ -235,18 +241,26 @@ export function PortfolioView({
             )}
             {missing && !pricesLoading && <span className="muted">*</span>}
           </div>
-          <p>
-            {walletSnapshot
-              ? "Supported holdings value"
-              : "Simulated portfolio value"}
-          </p>
+          <small>
+            {pricesLoading
+              ? "Waiting for market prices"
+              : stale
+                ? "Includes last-known prices"
+                : missing
+                  ? "Partial valuation"
+                  : state.market.mode === "replay"
+                    ? "Illustrative replay prices"
+                    : "CoinGecko market prices"}
+          </small>
         </div>
         <div className="overview-counts">
           <span>
-            <strong>{held.length}</strong> assets
+            <small>Assets held</small>
+            <strong>{held.length}</strong>
           </span>
           <span>
-            <strong>{active}</strong> active plans
+            <small>Plans in progress</small>
+            <strong>{active}</strong>
           </span>
         </div>
       </section>
@@ -272,7 +286,9 @@ export function PortfolioView({
         <section className="panel holdings-panel">
           <div className="panel-heading">
             <h2>Holdings</h2>
-            {!walletSnapshot && <span>Simulated balances</span>}
+            <span>
+              {walletSnapshot ? "Wallet snapshot" : "Simulated balances"}
+            </span>
           </div>
           <div className="table-scroll">
             <table>
@@ -432,7 +448,7 @@ export function PortfolioView({
         <div className="section-heading">
           <h2>Baskets</h2>
           <button className="secondary" onClick={newBasket}>
-            <Plus size={18} />
+            <Plus size={18} aria-hidden="true" />
             New basket
           </button>
         </div>
@@ -461,18 +477,45 @@ export function PortfolioView({
                   {basket.assetIds.length} assets
                 </span>
               </div>
-              <div
-                className="allocation-bar"
-                aria-label="Basket allocation by indicative USD value"
-              >
-                {basketValues.map((value, index) => (
-                  <span
-                    key={basket.assetIds[index]}
-                    style={{
-                      flex: sum.gt(0) ? value?.div(sum).toNumber() || 0 : 0,
-                    }}
-                  />
-                ))}
+              <div className="basket-allocation">
+                <div className="allocation-bar" aria-hidden="true">
+                  {basketValues.map((value, index) => (
+                    <span
+                      key={basket.assetIds[index]}
+                      style={{
+                        flex: sum.gt(0) ? value?.div(sum).toNumber() || 0 : 0,
+                      }}
+                    />
+                  ))}
+                </div>
+                <div
+                  className="allocation-labels"
+                  aria-label="Basket allocation by available USD values"
+                >
+                  {basket.assetIds.map((id, index) => {
+                    const asset = state.assets.find((item) => item.id === id)!;
+                    const value = basketValues[index];
+                    return (
+                      <span key={id}>
+                        <i aria-hidden="true" />
+                        <strong>{asset.symbol}</strong>{" "}
+                        {pricesLoading
+                          ? "Loading"
+                          : value === null
+                            ? "Unpriced"
+                            : sum.gt(0)
+                              ? `${value.div(sum).mul(100).toFixed(1)}%`
+                              : "—"}
+                      </span>
+                    );
+                  })}
+                </div>
+                {basketValues.some((value) => value === null) &&
+                  !pricesLoading && (
+                    <small className="allocation-note">
+                      Allocation excludes unpriced assets.
+                    </small>
+                  )}
               </div>
               <span className="basket-value">
                 {pricesLoading ? (
@@ -486,10 +529,15 @@ export function PortfolioView({
                 ) : basketValues.every((value) => value === null) ? (
                   "Unavailable"
                 ) : (
-                  money(sum)
+                  <>
+                    {money(sum)}
+                    {basketValues.some((value) => value === null) && (
+                      <small>Partial value</small>
+                    )}
+                  </>
                 )}
               </span>
-              <ArrowRight size={22} />
+              <ArrowRight size={18} aria-hidden="true" />
             </Link>
           );
         })}
@@ -501,6 +549,6 @@ export function PortfolioView({
           </div>
         )}
       </section>
-    </>
+    </div>
   );
 }

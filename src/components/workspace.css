@@ -38,8 +38,8 @@
   top: -60px;
   left: 16px;
   padding: 10px;
-  background: var(--primary);
-  color: #fff;
+  background: var(--button-bg);
+  color: var(--button-ink);
   z-index: 100;
 }
 .skip-link:focus {

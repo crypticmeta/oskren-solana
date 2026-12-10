@@ -62,6 +62,7 @@ import { WorkspaceSkeleton } from "./workspace-skeleton";
 import { ruleLabel } from "@/core/rule-label";
 import { usdcAmount } from "@/core/money";
 import "./trade-actions.css";
+import "./workspace-saas.css";
 import {
   ExecutionModeNavigation,
   type ModeSelection,
@@ -157,13 +158,20 @@ export function Workspace({ view }: { view: View }) {
   const [localError, setLocalError] = useState("");
   const [navigationCollapsed, setNavigationCollapsed] = useState(false);
   useEffect(() => {
-    try {
-      setNavigationCollapsed(
-        localStorage.getItem("oskren-navigation-collapsed") === "true",
-      );
-    } catch {
-      /* Layout remains usable without storage. */
-    }
+    const intermediate = window.matchMedia("(max-width: 1100px)");
+    const update = () => {
+      try {
+        const preference = localStorage.getItem("oskren-navigation-collapsed");
+        setNavigationCollapsed(
+          preference ? preference === "true" : intermediate.matches,
+        );
+      } catch {
+        setNavigationCollapsed(intermediate.matches);
+      }
+    };
+    update();
+    intermediate.addEventListener("change", update);
+    return () => intermediate.removeEventListener("change", update);
   }, []);
   function toggleNavigation() {
     setNavigationCollapsed((current) => {
@@ -660,13 +668,17 @@ export function Workspace({ view }: { view: View }) {
               className={`nav-item ${view === item.id ? "selected" : ""}`}
               aria-current={view === item.id ? "page" : undefined}
               aria-label={item.title}
-              title={navigationCollapsed ? item.title : undefined}
+              title={item.title}
             >
-              <item.icon size={23} strokeWidth={1.7} />
+              <item.icon size={19} strokeWidth={1.7} aria-hidden="true" />
               <span>{item.title}</span>
             </Link>
           ))}
         </nav>
+        <Link href="/landing" className="sidebar-product-link">
+          <Info size={17} aria-hidden="true" />
+          <span>About Oskren</span>
+        </Link>
       </aside>
       <div className="workspace">
         <header className="topbar">
@@ -716,6 +728,7 @@ export function Workspace({ view }: { view: View }) {
               aria-label="Mode for new rules"
               title="Existing plans retain their execution mode"
             >
+              <span className="execution-mode-label">New rules</span>
               <button
                 type="button"
                 aria-pressed={executionMode === "paper"}
@@ -817,12 +830,7 @@ export function Workspace({ view }: { view: View }) {
                   </p>
                 )}
               {view === "portfolio" && !walletConnected && (
-                <PortfolioWelcome
-                  state={state}
-                  executionMode={executionMode}
-                  connect={() => openModal("wallet")}
-                  busy={busy || walletBusy}
-                />
+                <PortfolioWelcome state={state} executionMode={executionMode} />
               )}
               {view === "portfolio" && walletConnected && (
                 <PortfolioView

@@ -90,7 +90,7 @@ export function LandingPage() {
           <a href="#questions">Questions</a>
         </nav>
         <div className="landing-header-actions">
-          <ThemeToggle defaultTheme="dark" />
+          <ThemeToggle defaultTheme="light" />
           <a
             className="landing-cta landing-header-cta"
             href="https://app.oskren.space/"
@@ -101,13 +101,10 @@ export function LandingPage() {
         </div>
       </header>
       <main id="landing-main">
-        <section className="landing-hero" aria-labelledby="landing-title">
-          <div className="landing-hero-copy landing-container">
-            <h1 id="landing-title">
-              <span>Set the signal.</span> <span>Approve the trade.</span>
-            </h1>
-            <p>Visual entry and exit rules for Solana.</p>
-          </div>
+        <section
+          className="landing-hero landing-container"
+          aria-labelledby="landing-title"
+        >
           <LandingRuleExample
             signal={signal}
             thresholdUsd={thresholdUsd}
@@ -121,10 +118,13 @@ export function LandingPage() {
           id="how-it-works"
           aria-labelledby="landing-workflow-title"
         >
-          <h2 id="landing-workflow-title">From signal to swap.</h2>
+          <div className="landing-section-heading">
+            <h2 id="landing-workflow-title">From signal to swap.</h2>
+            <p>A rule you can follow. A trade you control.</p>
+          </div>
           <div className="landing-workflow-steps">
             {workflow.map(({ title, icon: Icon, answer }, index) => (
-              <details key={title} name="landing-workflow">
+              <details key={title} name="landing-workflow" open={index === 0}>
                 <summary>
                   <Icon
                     className="landing-workflow-icon"
@@ -152,7 +152,7 @@ export function LandingPage() {
           aria-labelledby="landing-modes-title"
         >
           <div>
-            <h2 id="landing-modes-title">Try it in Demo.</h2>
+            <h2 id="landing-modes-title">Start with a simulation.</h2>
             <p className="landing-section-intro">
               Live prices. Simulated trades.
             </p>
@@ -181,7 +181,10 @@ export function LandingPage() {
           id="questions"
           aria-labelledby="landing-questions-title"
         >
-          <h2 id="landing-questions-title">A few things to know.</h2>
+          <div className="landing-section-heading">
+            <h2 id="landing-questions-title">Before you build.</h2>
+            <p>Clear limits. Explicit approval.</p>
+          </div>
           <div className="landing-faq-list">
             {questions.map(({ question, answer }) => (
               <details key={question}>

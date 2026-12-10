@@ -30,7 +30,7 @@ A public landing page introduces the product; the app contains Portfolio, Rules,
 
 ## Brand Commitments
 
-Keep the Oskren name and exact original orca logo artwork. Only color or background transparency treatments may change; never redraw, replace or alter its content. The user wants a distinctive replacement visual identity across the landing page and full app.
+Keep the Oskren name and exact original orca logo artwork. Only color or background transparency treatments may change; never redraw, replace or alter its content. The current brief is a new modern, clean SaaS design across the landing page, full app and dashboard. Preserve the original logo artwork and all product semantics.
 
 ## Evidence on Hand
 
