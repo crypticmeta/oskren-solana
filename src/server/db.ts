@@ -53,10 +53,11 @@ export async function migrate() {
     )`);
     await db.query(`CREATE INDEX IF NOT EXISTS browser_credentials_account
       ON ${table("browser_credentials")}(account_id)`);
-    // Import valid legacy credentials only once. Expired credentials must not
-    // become valid again when the account lifetime is made permanent.
-    await db.query(`INSERT INTO ${table("browser_credentials")}(id,account_id,token_hash)
-      SELECT id,id,token_hash FROM ${table("sessions")}
+    // Import valid legacy credentials only once. Force their first request to
+    // rotate and renew the old seven-day browser cookie, without reviving
+    // expired credentials or resetting credentials already migrated.
+    await db.query(`INSERT INTO ${table("browser_credentials")}(id,account_id,token_hash,rotated_at)
+      SELECT id,id,token_hash,'epoch'::timestamptz FROM ${table("sessions")}
       WHERE NOT credentials_migrated AND expires_at > now()
       ON CONFLICT DO NOTHING`);
     await db.query(`UPDATE ${table("sessions")}

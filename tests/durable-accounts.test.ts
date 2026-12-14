@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import bs58 from "bs58";
 import nacl from "tweetnacl";
@@ -172,11 +172,85 @@ describe.skipIf(!process.env.DATABASE_URL)(
       );
       await migrate();
       await migrate();
+      expect(
+        (
+          await pool.query(
+            `SELECT 1 FROM ${table("browser_credentials")} WHERE account_id=$1`,
+            [state.ownerId],
+          )
+        ).rowCount,
+      ).toBe(0);
       const unauthenticated = await getSession(
         request(`exit_engine_session=${token}`),
       );
       expect(unauthenticated.id).not.toBe(state.ownerId);
       expect((await verify(unauthenticated, keys)).ownerId).toBe(state.ownerId);
+    });
+
+    it("renews a valid legacy seven-day cookie once on its first concurrent requests after migration", async () => {
+      const token = "b".repeat(64);
+      const secret = process.env.SESSION_SECRET;
+      const hash = secret
+        ? createHmac("sha256", secret).update(token).digest("hex")
+        : createHash("sha256").update(token).digest("hex");
+      const state = createInitialState("legacy-valid");
+      state.activity.push({
+        id: "legacy-history",
+        at: new Date().toISOString(),
+        type: "test",
+        message: "Preserved through credential renewal",
+      });
+      await pool.query(
+        `INSERT INTO ${table("sessions")}(id,token_hash,state,expires_at,credentials_migrated)
+          VALUES($1,$2,$3,now()+interval '1 day',false)`,
+        [state.ownerId, hash, JSON.stringify(state)],
+      );
+      await migrate();
+      const migrated = await pool.query(
+        `SELECT rotated_at FROM ${table("browser_credentials")} WHERE account_id=$1`,
+        [state.ownerId],
+      );
+      expect(migrated.rows[0].rotated_at.getTime()).toBe(0);
+
+      const legacyCookie = `exit_engine_session=${token}`;
+      const requests = await Promise.all(
+        Array.from({ length: 4 }, () => getSession(request(legacyCookie))),
+      );
+      expect(requests.every((value) => value.id === state.ownerId)).toBe(true);
+      const renewed = requests.filter((value) => value.setCookie);
+      expect(renewed).toHaveLength(1);
+      expect(renewed[0].setCookie).toContain("Max-Age=34560000");
+      expect(cookie(renewed[0])).not.toBe(legacyCookie);
+      expect((await getSession(request(legacyCookie))).id).toBe(state.ownerId);
+      expect((await getSession(request(cookie(renewed[0])))).id).toBe(
+        state.ownerId,
+      );
+      expect((await readState(state.ownerId)).activity.at(-1)?.id).toBe(
+        "legacy-history",
+      );
+
+      const rotated = await pool.query(
+        `SELECT rotated_at FROM ${table("browser_credentials")} WHERE account_id=$1`,
+        [state.ownerId],
+      );
+      await migrate();
+      const repeated = await pool.query(
+        `SELECT rotated_at FROM ${table("browser_credentials")} WHERE account_id=$1`,
+        [state.ownerId],
+      );
+      expect(repeated.rows[0].rotated_at.getTime()).toBe(
+        rotated.rows[0].rotated_at.getTime(),
+      );
+      await pool.query(
+        `UPDATE ${table("browser_credentials")} SET previous_valid_until=now()-interval '1 second' WHERE account_id=$1`,
+        [state.ownerId],
+      );
+      expect((await getSession(request(legacyCookie))).id).not.toBe(
+        state.ownerId,
+      );
+      expect((await getSession(request(cookie(renewed[0])))).id).toBe(
+        state.ownerId,
+      );
     });
 
     it("quarantines duplicate legacy wallet accounts instead of merging reservations or choosing one", async () => {
