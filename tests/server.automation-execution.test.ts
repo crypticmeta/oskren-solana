@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +8,7 @@ import bs58 from "bs58";
 import {
   address,
   getAddressEncoder,
+  getCompiledTransactionMessageDecoder,
   getTransactionDecoder,
   getTransactionEncoder,
   type Transaction,
@@ -51,6 +52,7 @@ const {
   JUPITER_PROGRAM,
 } = await import("../src/server/vault-protocol");
 const { MAINNET_GENESIS } = await import("../src/server/live-policy");
+const vaultTransport = await import("../src/server/vault-transport");
 const target = "jupiter-exchange-solana";
 const targetMint = ASSETS.find((value) => value.id === target)!.mint!;
 let keyDirectory: string;
@@ -73,6 +75,11 @@ let mode: "unknown" | "confirmed" | "mismatch" = "unknown";
 let deliveries: string[] = [];
 let transactions = new Map<string, string>();
 let takeover: (() => Promise<void>) | null = null;
+let validationFailure: "fee" | "simulation" | null = null;
+let validationObserver: (() => void) | null = null;
+let broadcastObserver: ((bytes: string) => Promise<void>) | null = null;
+let simulations: { transaction: string; sigVerify: boolean }[] = [];
+let historicalVaults = new Map<string, { program: string; data: Buffer }>();
 function sign(base64: string, keys = ownerKeys) {
   const tx = getTransactionDecoder().decode(Buffer.from(base64, "base64"));
   const wallet = bs58.encode(keys.publicKey);
@@ -270,6 +277,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
       deliveries = [];
       transactions = new Map();
       takeover = null;
+      validationFailure = null;
+      validationObserver = null;
+      broadcastObserver = null;
+      simulations = [];
+      historicalVaults = new Map();
       await pool.query(
         `TRUNCATE ${table("automation_vault_requests")},${table("automation_events")},${table("automation_intents")},${table("automation_strategies")},${table("wallet_accounts")} RESTART IDENTITY CASCADE`,
       );
@@ -308,10 +320,19 @@ describe.skipIf(!process.env.DATABASE_URL)(
               const key = body.params[0];
               const data = Buffer.from(policyData);
               data.writeBigUInt64LE(nonce, 274);
+              const mintData = Buffer.alloc(82);
+              mintData[44] = 6;
+              mintData[45] = 1;
+              const historical = historicalVaults.get(key);
               result = {
                 context: { slot: finalSlot },
-                value:
-                  key === program
+                value: historical
+                  ? {
+                      executable: false,
+                      owner: historical.program,
+                      data: [historical.data.toString("base64"), "base64"],
+                    }
+                  : key === program
                     ? {
                         executable: true,
                         owner: "BPFLoaderUpgradeab1e11111111111111111111111",
@@ -321,7 +342,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
                       ? {
                           executable: false,
                           owner: TOKEN_PROGRAM,
-                          data: ["", "base64"],
+                          data: [mintData.toString("base64"), "base64"],
                         }
                       : key === vaultAddress && vaultPresent
                         ? {
@@ -351,10 +372,22 @@ describe.skipIf(!process.env.DATABASE_URL)(
               };
               break;
             case "getFeeForMessage":
-              result = { value: 5000 };
+              validationObserver?.();
+              result = {
+                value: validationFailure === "fee" ? 2_000_000 : 5000,
+              };
               break;
             case "simulateTransaction":
-              result = { value: { err: null } };
+              validationObserver?.();
+              simulations.push({
+                transaction: body.params[0],
+                sigVerify: body.params[1].sigVerify,
+              });
+              result = {
+                value: {
+                  err: validationFailure === "simulation" ? "rejected" : null,
+                },
+              };
               break;
             case "getSlot":
               result = finalSlot;
@@ -402,6 +435,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
             }
             case "sendTransaction": {
               const bytes = body.params[0];
+              await broadcastObserver?.(bytes);
               deliveries.push(bytes);
               const sig = signature(bytes);
               transactions.set(sig, bytes);
@@ -418,7 +452,67 @@ describe.skipIf(!process.env.DATABASE_URL)(
       );
       await fresh();
     });
-    afterEach(() => vi.unstubAllGlobals());
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    });
+
+    it("keeps remote validation unsigned and commits executable bytes before broadcast", async () => {
+      const { account, strategy } = await create();
+      await authorise(account, strategy);
+      const signing = vi.spyOn(vaultTransport, "signExecutorTransaction");
+      validationObserver = () => expect(signing).not.toHaveBeenCalled();
+      let broadcasts = 0;
+      broadcastObserver = async (bytes) => {
+        const stored = await pool.query(
+          `SELECT i.execution,a.execution AS attempt FROM ${table("automation_intents")} i JOIN ${table("automation_execution_attempts")} a ON a.intent_id=i.id AND a.event_type='signed' WHERE i.execution->>'signature'=$1`,
+          [signature(bytes)],
+        );
+        expect(stored.rows).toHaveLength(1);
+        expect(stored.rows[0].execution.signedTransaction).toBe(bytes);
+        expect(stored.rows[0].attempt.signedTransaction).toBe(bytes);
+        broadcasts++;
+      };
+
+      await processAutomationExecutions(1);
+
+      expect(signing).toHaveBeenCalledTimes(1);
+      expect(simulations).toHaveLength(1);
+      expect(simulations[0].sigVerify).toBe(false);
+      const simulated = getTransactionDecoder().decode(
+        Buffer.from(simulations[0].transaction, "base64"),
+      );
+      expect(
+        Object.values(simulated.signatures).every(
+          (value) => !value || value.every((byte) => byte === 0),
+        ),
+      ).toBe(true);
+      expect(broadcasts).toBe(1);
+    });
+
+    it.each(["fee", "simulation"] as const)(
+      "does not sign when remote %s validation fails",
+      async (failure) => {
+        const { account, strategy } = await create();
+        await authorise(account, strategy);
+        const signing = vi.spyOn(vaultTransport, "signExecutorTransaction");
+        validationFailure = failure;
+        const sentBefore = deliveries.length;
+
+        await processAutomationExecutions(1);
+
+        expect(signing).not.toHaveBeenCalled();
+        expect(deliveries).toHaveLength(sentBefore);
+        const stored = await pool.query(
+          `SELECT execution,signed_attempts FROM ${table("automation_intents")} WHERE strategy_id=$1`,
+          [strategy.id],
+        );
+        expect(stored.rows[0]).toMatchObject({
+          execution: null,
+          signed_attempts: 0,
+        });
+      },
+    );
 
     it("restricts new permissions and signing to pilot owners without blocking revocation", async () => {
       const { account, strategy } = await create();
@@ -777,6 +871,131 @@ describe.skipIf(!process.env.DATABASE_URL)(
         process.env.AUTOMATION_EXECUTOR_KEYPAIR_FILE = path;
       }
     });
+    it.each(["revoke", "withdraw_usdc", "withdraw_token"] as const)(
+      "prepares owner %s against its original vault after catalog and operator configuration changes",
+      async (operation) => {
+        const { account, strategy } = await create();
+        await authorise(account, strategy);
+        await pool.query(
+          `UPDATE ${table("sessions")} SET state=jsonb_set(state,'{assets}','[]'::jsonb) WHERE id=$1`,
+          [account],
+        );
+        // Owner recovery also remains available after freeze, revocation or expiry.
+        policyData[9] |= 12;
+        policyData.writeBigUInt64LE(1n, 266);
+        const previous = {
+          enabled: process.env.AUTOMATION_ENABLED,
+          allowlist: process.env.AUTOMATION_ALLOWED_OWNER_ADDRESSES,
+          key: process.env.AUTOMATION_EXECUTOR_KEYPAIR_FILE,
+          executor: process.env.AUTOMATION_EXECUTOR_ADDRESS,
+          program: process.env.AUTOMATION_VAULT_PROGRAM_ID,
+        };
+        try {
+          process.env.AUTOMATION_ENABLED = "false";
+          process.env.AUTOMATION_ALLOWED_OWNER_ADDRESSES = "";
+          delete process.env.AUTOMATION_EXECUTOR_KEYPAIR_FILE;
+          delete process.env.AUTOMATION_EXECUTOR_ADDRESS;
+          for (const configured of [
+            bs58.encode(nacl.sign.keyPair().publicKey),
+            undefined,
+          ]) {
+            if (configured)
+              process.env.AUTOMATION_VAULT_PROGRAM_ID = configured;
+            else delete process.env.AUTOMATION_VAULT_PROGRAM_ID;
+            const prepared = (await vaultCommand(account, {
+              type: "prepare",
+              id: strategy.id,
+              operation,
+              ...(operation === "revoke" ? {} : { amountAtomic: "1" }),
+            })) as { transactionBase64: string; vaultAddress: string };
+            expect(prepared.vaultAddress).toBe(vaultAddress);
+            const decoded = getTransactionDecoder().decode(
+              Buffer.from(prepared.transactionBase64, "base64"),
+            );
+            const message = getCompiledTransactionMessageDecoder().decode(
+              decoded.messageBytes,
+            );
+            expect(message.staticAccounts).toContain(program);
+            if (configured)
+              expect(message.staticAccounts).not.toContain(configured);
+          }
+          expect(deliveries).toHaveLength(1);
+        } finally {
+          const restore = (key: string, value: string | undefined) => {
+            if (value === undefined) delete process.env[key];
+            else process.env[key] = value;
+          };
+          restore("AUTOMATION_ENABLED", previous.enabled);
+          restore("AUTOMATION_ALLOWED_OWNER_ADDRESSES", previous.allowlist);
+          restore("AUTOMATION_EXECUTOR_KEYPAIR_FILE", previous.key);
+          restore("AUTOMATION_EXECUTOR_ADDRESS", previous.executor);
+          restore("AUTOMATION_VAULT_PROGRAM_ID", previous.program);
+        }
+      },
+    );
+    it("refuses to silently select between multiple initialized historical vaults", async () => {
+      const { account, strategy } = await create();
+      await authorise(account, strategy);
+      const otherProgram = bs58.encode(nacl.sign.keyPair().publicKey);
+      const other = await deriveVaultAddress({
+        programAddress: otherProgram,
+        owner: ownerWallet,
+        id: strategy.id,
+      });
+      const data = Buffer.from(policyData);
+      data[8] = other.bump;
+      const otherBase = await deriveTokenAccountAddress({
+        owner: other.address,
+        mint: USDC_MINT,
+      });
+      const otherAsset = await deriveTokenAccountAddress({
+        owner: other.address,
+        mint: targetMint,
+      });
+      Buffer.from(getAddressEncoder().encode(otherBase)).copy(data, 122);
+      Buffer.from(getAddressEncoder().encode(otherAsset)).copy(data, 154);
+      historicalVaults.set(other.address, { program: otherProgram, data });
+      await pool.query(
+        `INSERT INTO ${table("automation_vault_requests")}(id,strategy_id,account_id,payload) VALUES($1,$2,$3,$4)`,
+        [
+          randomUUID(),
+          strategy.id,
+          account,
+          JSON.stringify({
+            owner: ownerWallet,
+            vaultAddress: other.address,
+            summary: { operation: "initialize" },
+          }),
+        ],
+      );
+      await expect(
+        vaultCommand(account, {
+          type: "prepare",
+          id: strategy.id,
+          operation: "revoke",
+        }),
+      ).rejects.toMatchObject({
+        status: 409,
+        message: expect.stringContaining("Multiple initialized vaults"),
+      });
+    });
+    it.each(["owner", "id", "token account"] as const)(
+      "rejects saved recovery data with the wrong %s",
+      async (field) => {
+        const { account, strategy } = await create();
+        await authorise(account, strategy);
+        const offset = field === "owner" ? 26 : field === "id" ? 10 : 122;
+        policyData[offset] ^= 1;
+        await expect(
+          vaultCommand(account, {
+            type: "prepare",
+            id: strategy.id,
+            operation: "revoke",
+          }),
+        ).rejects.toMatchObject({ status: 409 });
+        expect(deliveries).toHaveLength(1);
+      },
+    );
     it("prepares owner funding with only a public delegate address and keeps signed payloads private", async () => {
       const { account, strategy } = await create();
       const path = process.env.AUTOMATION_EXECUTOR_KEYPAIR_FILE;

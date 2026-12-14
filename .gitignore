@@ -10,6 +10,7 @@ playwright-report/
 test-results/
 *.tsbuildinfo
 next-env.d.ts
+programs/**/target/
 
 # Private credentials, database snapshots and local release artifacts.
 *.pem

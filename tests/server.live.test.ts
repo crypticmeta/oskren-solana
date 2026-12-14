@@ -51,6 +51,9 @@ let blockHeight = 1000;
 let deliveredTransactions: string[] = [];
 let rpcDeliveries: string[] = [];
 let missingProviderOrder = false;
+let simulatedTransactions: { transaction: string; sigVerify: boolean }[] = [];
+let verifyPersistedBeforeDelivery = false;
+let signedProviderOrder = false;
 function transactionBytes(marker: number) {
   const message = getCompiledTransactionMessageEncoder().encode({
     version: 0,
@@ -162,6 +165,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
       blockHeight = 1000;
       deliveredTransactions = [];
       rpcDeliveries = [];
+      simulatedTransactions = [];
+      verifyPersistedBeforeDelivery = false;
+      signedProviderOrder = false;
       missingProviderOrder = false;
       chainMode = "confirmed";
       sendFailure = false;
@@ -190,7 +196,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
               gasless: false,
               router: "metis",
               transactionVersion: 0,
-              transaction: lastUnsigned,
+              transaction: signedProviderOrder ? lastSigned : lastUnsigned,
               lastValidBlockHeight: "1200",
               requestId: "test-order-" + orderCounter,
               priceImpact: highImpact ? 2 : 0.1,
@@ -201,6 +207,14 @@ describe.skipIf(!process.env.DATABASE_URL)(
             });
           }
           if (url === "https://api.jup.ag/swap/v2/execute") {
+            if (verifyPersistedBeforeDelivery) {
+              const bytes = JSON.parse(String(init?.body)).signedTransaction;
+              const stored = await pool.query(
+                `SELECT status FROM ${table("live_quotes")} WHERE signed_transaction=$1`,
+                [bytes],
+              );
+              expect(stored.rows).toEqual([{ status: "submitted" }]);
+            }
             executeCalls++;
             deliveredTransactions.push(
               JSON.parse(String(init?.body)).signedTransaction,
@@ -289,6 +303,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
               result = { value: 1_000_000_000 };
               break;
             case "simulateTransaction":
+              simulatedTransactions.push({
+                transaction: payload.params[0],
+                sigVerify: payload.params[1].sigVerify,
+              });
               result = {
                 value: {
                   err: null,
@@ -463,6 +481,81 @@ describe.skipIf(!process.env.DATABASE_URL)(
         "1200000000",
       );
       expect(state.portfolio!.balances["usd-coin"]).toBe("1100000000");
+    });
+
+    it("keeps every RPC simulation non-executable and commits the signed outbox before delivery", async () => {
+      const run = await createLiveRun();
+      const quote = await quoteLive(run.sessionId, {
+        runId: run.runId,
+        itemId: run.itemId,
+        slippageBps: 50,
+      });
+      verifyPersistedBeforeDelivery = true;
+      const signed = sign(quote.transactionBase64);
+      await executeLive(run.sessionId, {
+        quoteId: quote.quoteId,
+        signedTransaction: signed,
+      });
+      expect(simulatedTransactions).toHaveLength(2);
+      for (const simulation of simulatedTransactions) {
+        expect(simulation).toEqual({
+          transaction: quote.transactionBase64,
+          sigVerify: false,
+        });
+        const decoded = getTransactionDecoder().decode(
+          Buffer.from(simulation.transaction, "base64"),
+        );
+        expect(
+          Object.values(decoded.signatures).every(
+            (signature) => !signature || signature.every((byte) => byte === 0),
+          ),
+        ).toBe(true);
+      }
+      expect(deliveredTransactions).toEqual([signed]);
+    });
+
+    it("rejects a provider's signed quote before passing it to RPC simulation", async () => {
+      const run = await createLiveRun();
+      signedProviderOrder = true;
+      await expect(
+        quoteLive(run.sessionId, {
+          runId: run.runId,
+          itemId: run.itemId,
+          slippageBps: 50,
+        }),
+      ).rejects.toMatchObject({ status: 502 });
+      expect(simulatedTransactions).toEqual([]);
+      expect(executeCalls).toBe(0);
+    });
+
+    it("never exposes an owner's signed transaction when renewed preflight fails", async () => {
+      const run = await createLiveRun();
+      const quote = await quoteLive(run.sessionId, {
+        runId: run.runId,
+        itemId: run.itemId,
+        slippageBps: 50,
+      });
+      preflightFault = "missing";
+      const signed = sign(quote.transactionBase64);
+      await expect(
+        executeLive(run.sessionId, {
+          quoteId: quote.quoteId,
+          signedTransaction: signed,
+        }),
+      ).rejects.toMatchObject({ status: 503 });
+      expect(simulatedTransactions).toHaveLength(2);
+      expect(
+        simulatedTransactions.every((value) => value.transaction !== signed),
+      ).toBe(true);
+      expect(executeCalls).toBe(0);
+      expect(rpcDeliveries).toEqual([]);
+      const stored = await pool.query(
+        `SELECT status,signed_transaction FROM ${table("live_quotes")} WHERE id=$1`,
+        [quote.quoteId],
+      );
+      expect(stored.rows).toEqual([
+        { status: "ready", signed_transaction: null },
+      ]);
     });
 
     it("locks uncertain outcomes against retry/cancel/reset until the original signature reconciles", async () => {

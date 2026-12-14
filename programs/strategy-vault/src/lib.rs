@@ -272,7 +272,7 @@ fn policy(program: &Pubkey, vault: &AccountInfo) -> Result<Policy, ProgramError>
     )?;
     Ok(policy)
 }
-fn token_account(
+fn owned_token_account(
     info: &AccountInfo,
     authority: &Pubkey,
     mint: &Pubkey,
@@ -285,9 +285,7 @@ fn token_account(
     require(
         token.owner == *authority
             && token.mint == *mint
-            && token.state == AccountState::Initialized
-            && token.delegate.is_none()
-            && token.close_authority.is_none(),
+            && token.state == AccountState::Initialized,
         VaultError::WrongToken,
     )?;
     require(
@@ -296,6 +294,18 @@ fn token_account(
         } else {
             token.is_native.is_none()
         },
+        VaultError::WrongToken,
+    )?;
+    Ok(token)
+}
+fn token_account(
+    info: &AccountInfo,
+    authority: &Pubkey,
+    mint: &Pubkey,
+) -> Result<TokenAccount, ProgramError> {
+    let token = owned_token_account(info, authority, mint)?;
+    require(
+        token.delegate.is_none() && token.close_authority.is_none(),
         VaultError::WrongToken,
     )?;
     Ok(token)
@@ -492,7 +502,12 @@ fn withdraw(program: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramR
         VaultError::WrongToken,
     )?;
     token_account(source, vault.key, &mint)?;
-    token_account(destination, owner.key, &mint)?;
+    // Recipient ATAs may already have owner-authorised delegates or close
+    // authorities. Those permissions do not prevent receiving tokens, and an
+    // external close authority may not be removable by the token owner. Apply
+    // exclusive custody checks only to the vault source, preserving direct
+    // owner recovery into a valid canonical ATA.
+    owned_token_account(destination, owner.key, &mint)?;
     let amount = u64_at(data, 2)?;
     require(amount > 0, VaultError::WrongToken)?;
     let seeds: &[&[u8]] = &[
@@ -1304,6 +1319,255 @@ mod tests {
                 &trade_data(true, 10, 20, 0, &[2, 1, 1])
             ),
             Err(error(VaultError::WrongToken))
+        );
+    }
+    fn withdraw_data(amount: u64) -> Vec<u8> {
+        let mut data = vec![4, 0];
+        data.extend_from_slice(&amount.to_le_bytes());
+        data
+    }
+    fn withdraw_accounts(
+        f: &Fixture,
+        destination: AccountInfo<'static>,
+    ) -> Vec<AccountInfo<'static>> {
+        vec![
+            f.owner.clone(),
+            f.vault.clone(),
+            f.base.clone(),
+            destination,
+            info(
+                spl_token_interface::ID,
+                system_program::ID,
+                vec![],
+                false,
+                false,
+                true,
+            ),
+        ]
+    }
+    #[test]
+    fn owner_withdrawal_accepts_existing_recipient_delegates_and_close_authorities() {
+        let _runtime = runtime(10, 20);
+        let f = fixture();
+        let delegate = Pubkey::new_unique();
+        let close_authority = Pubkey::new_unique();
+        let mut data = token_bytes(*f.owner.key, USDC, 0);
+        let mut recipient = TokenAccount::unpack(&data).unwrap();
+        recipient.delegate = Some(delegate).into();
+        recipient.delegated_amount = 17;
+        recipient.close_authority = Some(close_authority).into();
+        TokenAccount::pack(recipient, &mut data).unwrap();
+        let destination = info(
+            ata(f.owner.key, &USDC),
+            spl_token_interface::ID,
+            data,
+            false,
+            true,
+            false,
+        );
+        assert!(process_instruction(
+            &f.program,
+            &withdraw_accounts(&f, destination.clone()),
+            &withdraw_data(50)
+        )
+        .is_ok());
+        let recipient = TokenAccount::unpack(&destination.try_borrow_data().unwrap()).unwrap();
+        assert_eq!(recipient.amount, 50);
+        assert_eq!(recipient.delegate, Some(delegate).into());
+        assert_eq!(recipient.delegated_amount, 17);
+        assert_eq!(recipient.close_authority, Some(close_authority).into());
+    }
+    #[test]
+    fn owner_withdrawal_rejects_foreign_address_mint_owner_program_and_frozen_recipient() {
+        let _runtime = runtime(10, 20);
+        for invalid in 0..5 {
+            let f = fixture();
+            let mut bytes = token_bytes(*f.owner.key, USDC, 0);
+            let mut recipient = TokenAccount::unpack(&bytes).unwrap();
+            if invalid == 1 {
+                recipient.owner = Pubkey::new_unique();
+            }
+            if invalid == 2 {
+                recipient.mint = Pubkey::new_unique();
+            }
+            if invalid == 4 {
+                recipient.state = AccountState::Frozen;
+            }
+            TokenAccount::pack(recipient, &mut bytes).unwrap();
+            let destination = info(
+                if invalid == 0 {
+                    Pubkey::new_unique()
+                } else {
+                    ata(f.owner.key, &USDC)
+                },
+                if invalid == 3 {
+                    TOKEN_2022
+                } else {
+                    spl_token_interface::ID
+                },
+                bytes,
+                false,
+                true,
+                false,
+            );
+            assert_eq!(
+                process_instruction(
+                    &f.program,
+                    &withdraw_accounts(&f, destination),
+                    &withdraw_data(50)
+                ),
+                Err(error(VaultError::WrongToken)),
+                "recipient case {invalid}"
+            );
+        }
+    }
+    #[test]
+    fn relaxed_recipient_checks_do_not_relax_vault_source_authority_checks() {
+        let _runtime = runtime(10, 20);
+        for invalid in 0..3 {
+            let f = fixture();
+            let mut bytes = f.base.try_borrow_mut_data().unwrap();
+            let mut source = TokenAccount::unpack(&bytes).unwrap();
+            if invalid == 0 {
+                source.delegate = Some(Pubkey::new_unique()).into();
+            }
+            if invalid == 1 {
+                source.close_authority = Some(Pubkey::new_unique()).into();
+            }
+            if invalid == 2 {
+                source.state = AccountState::Frozen;
+            }
+            TokenAccount::pack(source, &mut bytes).unwrap();
+            drop(bytes);
+            let destination = info(
+                ata(f.owner.key, &USDC),
+                spl_token_interface::ID,
+                token_bytes(*f.owner.key, USDC, 0),
+                false,
+                true,
+                false,
+            );
+            assert_eq!(
+                process_instruction(
+                    &f.program,
+                    &withdraw_accounts(&f, destination),
+                    &withdraw_data(50)
+                ),
+                Err(error(VaultError::WrongToken))
+            );
+            assert_eq!(
+                process_instruction(
+                    &f.program,
+                    &f.route(true),
+                    &trade_data(true, 10, 20, 0, &[2, 1, 1])
+                ),
+                Err(error(VaultError::WrongToken))
+            );
+        }
+    }
+    #[test]
+    fn rejects_duplicate_vault_writable_aliases_and_owner_or_delegate_route_authority() {
+        let _runtime = runtime(10, 20);
+        let f = fixture();
+        let mut route = f.route(true);
+        route.push(f.vault.clone());
+        assert_eq!(
+            process_instruction(
+                &f.program,
+                &route,
+                &trade_data(true, 10, 20, 0, &[2, 1, 1, 1])
+            ),
+            Err(error(VaultError::InvalidRoute))
+        );
+        for account in [&f.owner, &f.delegate] {
+            for flag in [1, 2, 3] {
+                let mut route = f.route(true);
+                route.push(account.clone());
+                let expected = if flag & 2 != 0 {
+                    VaultError::WrongAuthority
+                } else {
+                    VaultError::InvalidRoute
+                };
+                assert_eq!(
+                    process_instruction(
+                        &f.program,
+                        &route,
+                        &trade_data(true, 10, 20, 0, &[2, 1, 1, flag])
+                    ),
+                    Err(error(expected))
+                );
+            }
+        }
+        assert_eq!(
+            process_instruction(
+                &f.program,
+                &f.route(true),
+                &trade_data(true, 10, 20, 0, &[0, 1, 1])
+            ),
+            Err(error(VaultError::InvalidRoute))
+        );
+    }
+    #[test]
+    fn rejects_other_accounts_delegated_to_or_closeable_by_the_vault() {
+        let _runtime = runtime(10, 20);
+        for close in [false, true] {
+            let f = fixture();
+            let mut bytes = token_bytes(Pubkey::new_unique(), Pubkey::new_unique(), 100);
+            let mut account = TokenAccount::unpack(&bytes).unwrap();
+            if close {
+                account.close_authority = Some(*f.vault.key).into();
+            } else {
+                account.delegate = Some(*f.vault.key).into();
+            }
+            TokenAccount::pack(account, &mut bytes).unwrap();
+            let mut route = f.route(true);
+            route.push(info(
+                Pubkey::new_unique(),
+                spl_token_interface::ID,
+                bytes,
+                false,
+                true,
+                false,
+            ));
+            assert_eq!(
+                process_instruction(
+                    &f.program,
+                    &route,
+                    &trade_data(true, 10, 20, 0, &[2, 1, 1, 1])
+                ),
+                Err(error(VaultError::WrongToken))
+            );
+        }
+    }
+    #[test]
+    fn malformed_trade_payloads_fail_without_panics_or_state_changes() {
+        let _runtime = runtime(10, 20);
+        let f = fixture();
+        let valid = trade_data(true, 10, 20, 0, &[2, 1, 1]);
+        for length in 0..valid.len() {
+            assert!(process_instruction(&f.program, &f.route(true), &valid[..length]).is_err());
+        }
+        let mut oversized_count = valid.clone();
+        oversized_count[34..36].copy_from_slice(&u16::MAX.to_le_bytes());
+        assert_eq!(
+            process_instruction(&f.program, &f.route(true), &oversized_count),
+            Err(error(VaultError::TooManyAccounts))
+        );
+        let mut unknown_flag = valid.clone();
+        unknown_flag[36] = 4;
+        assert_eq!(
+            process_instruction(&f.program, &f.route(true), &unknown_flag),
+            Err(error(VaultError::InvalidRoute))
+        );
+        assert_eq!(
+            Policy::decode(&f.vault.try_borrow_data().unwrap()).unwrap(),
+            f.policy
+        );
+        assert_eq!(
+            TokenAccount::unpack(&f.base.try_borrow_data().unwrap())
+                .unwrap()
+                .amount,
+            1000
         );
     }
     #[test]

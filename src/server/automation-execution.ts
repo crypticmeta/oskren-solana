@@ -62,11 +62,19 @@ function policyHash(strategy: StoredAutomation) {
     )
     .digest("hex");
 }
+type VaultIdentity = {
+  owner: string;
+  programAddress: string;
+  asset: { mint: string; symbol: string; decimals: number };
+  vaultAddress: string;
+  baseTokenAccount: string;
+  assetTokenAccount: string;
+};
 async function vaultIdentity(
   owner: string,
   strategy: StoredAutomation,
   db: Pick<PoolClient, "query"> = pool,
-) {
+): Promise<VaultIdentity> {
   const account = await db.query(
     `SELECT wallet_address FROM ${table("wallet_accounts")} WHERE account_id=$1`,
     [owner],
@@ -115,10 +123,152 @@ async function vaultIdentity(
   return {
     owner: wallet as string,
     programAddress,
-    asset,
+    asset: { mint: asset.mint, symbol: asset.symbol, decimals: asset.decimals },
     vaultAddress: vault.address,
     baseTokenAccount,
     assetTokenAccount,
+  };
+}
+/** Owner recovery follows the funded vault, not current executor/catalog config. */
+async function recoveryVaultIdentity(
+  owner: string,
+  strategy: StoredAutomation,
+  db: Pick<PoolClient, "query">,
+): Promise<VaultIdentity> {
+  const account = await db.query(
+    `SELECT wallet_address FROM ${table("wallet_accounts")} WHERE account_id=$1`,
+    [owner],
+  );
+  const wallet = account.rows[0]?.wallet_address as string | undefined;
+  if (!wallet)
+    throw new AppError(
+      409,
+      "Verify the owner wallet before recovering a vault.",
+    );
+  const requests = await db.query(
+    `SELECT DISTINCT payload->>'vaultAddress' AS vault_address FROM ${table("automation_vault_requests")} WHERE account_id=$1 AND strategy_id=$2 AND payload->'summary'->>'operation'='initialize' AND payload->>'owner'=$3 LIMIT 21`,
+    [owner, strategy.id, wallet],
+  );
+  if (requests.rows.length > 20)
+    throw new AppError(
+      409,
+      "This strategy has too many historical vault addresses. Recover the intended vault directly on-chain.",
+    );
+  const candidates = new Set<string>();
+  for (const row of requests.rows) {
+    try {
+      candidates.add(address(row.vault_address));
+    } catch {
+      throw new AppError(409, "A saved vault recovery address is invalid.");
+    }
+  }
+  // Also support an owner who initialized the current program directly. An
+  // unset/rotated global program must not hide a previously approved vault.
+  try {
+    const configured = address(process.env.AUTOMATION_VAULT_PROGRAM_ID || "");
+    candidates.add(
+      (
+        await deriveVaultAddress({
+          programAddress: configured,
+          owner: wallet,
+          id: strategy.id,
+        })
+      ).address,
+    );
+  } catch {
+    /* Stored initialization requests remain the recovery anchor. */
+  }
+  const matches: {
+    identity: Omit<VaultIdentity, "asset">;
+    mint: string;
+  }[] = [];
+  for (const vaultAddress of candidates) {
+    const result = await solanaRpc("getAccountInfo", [
+      vaultAddress,
+      { encoding: "base64", commitment: "confirmed" },
+    ]);
+    const value = result?.value;
+    if (!value || value.owner === "11111111111111111111111111111111") continue;
+    if (value.executable || value.data?.[1] !== "base64")
+      throw new AppError(409, "The saved vault has invalid recovery data.");
+    const policy = decodeVaultPolicy(Buffer.from(value.data[0], "base64"));
+    const programAddress = address(value.owner);
+    const derived = await deriveVaultAddress({
+      programAddress,
+      owner: wallet,
+      id: strategy.id,
+    });
+    const baseTokenAccount = await deriveTokenAccountAddress({
+      owner: vaultAddress,
+      mint: USDC_MINT,
+    });
+    const assetTokenAccount = await deriveTokenAccountAddress({
+      owner: vaultAddress,
+      mint: policy.assetMint,
+    });
+    if (
+      derived.address !== vaultAddress ||
+      derived.bump !== policy.bump ||
+      policy.owner !== wallet ||
+      policy.id !== strategy.id ||
+      policy.assetMint === USDC_MINT ||
+      policy.baseTokenAccount !== baseTokenAccount ||
+      policy.assetTokenAccount !== assetTokenAccount
+    )
+      throw new AppError(
+        409,
+        "The saved vault does not match its owner and strategy.",
+      );
+    matches.push({
+      identity: {
+        owner: wallet,
+        programAddress,
+        vaultAddress,
+        baseTokenAccount,
+        assetTokenAccount,
+      },
+      mint: policy.assetMint,
+    });
+  }
+  if (!matches.length)
+    throw new AppError(
+      409,
+      "No initialized vault was found for this strategy.",
+    );
+  if (matches.length > 1)
+    throw new AppError(
+      409,
+      "Multiple initialized vaults were found for this strategy. Recover the intended vault directly on-chain.",
+    );
+  const [{ identity, mint }] = matches;
+  const mintAccount = await solanaRpc("getAccountInfo", [
+    mint,
+    { encoding: "base64", commitment: "confirmed" },
+  ]);
+  const mintBytes = Buffer.from(mintAccount?.value?.data?.[0] || "", "base64");
+  if (
+    mintAccount?.value?.owner !== TOKEN_PROGRAM ||
+    mintAccount.value.data?.[1] !== "base64" ||
+    mintBytes.length !== 82 ||
+    mintBytes[45] !== 1
+  )
+    throw new AppError(
+      409,
+      "The vault's token mint is unavailable or invalid.",
+    );
+  const states = await db.query(
+    `SELECT state FROM ${table("sessions")} WHERE id=$1`,
+    [owner],
+  );
+  const state = states.rows[0]?.state as AppState | undefined;
+  const known = state?.assets.find((asset) => asset.mint === mint);
+  return {
+    ...identity,
+    asset: {
+      mint,
+      decimals: mintBytes[44],
+      symbol: known?.symbol || `${mint.slice(0, 4)}…${mint.slice(-4)}`,
+    },
   };
 }
 async function vaultDetails(
@@ -333,7 +483,10 @@ export async function vaultCommand(owner: string, input: unknown) {
     if (strategy.executionMode !== "wallet")
       throw new AppError(409, "Demo strategies do not need a funded vault.");
     await assertAutomationNetwork();
-    const identity = await vaultIdentity(owner, strategy, db);
+    const identity =
+      command.operation === "initialize"
+        ? await vaultIdentity(owner, strategy, db)
+        : await recoveryVaultIdentity(owner, strategy, db);
     const details =
       command.operation === "initialize"
         ? await vaultDetails(owner, strategy, db)
@@ -876,9 +1029,8 @@ async function prepareExecution(
     ],
     route.addressesByLookupTableAddress || {},
   );
-  const signed = signExecutorTransaction(built.transaction, executor);
   const decoded = decodeSwapTransaction(
-    signed.signedTransaction,
+    built.transactionBase64,
     executor.address,
   );
   const fee = await solanaRpc("getFeeForMessage", [
@@ -895,14 +1047,18 @@ async function prepareExecution(
       "The network fee exceeds this strategy's authorised limit.",
     );
   const simulation = await solanaRpc("simulateTransaction", [
-    signed.signedTransaction,
-    { encoding: "base64", sigVerify: true, commitment: "confirmed" },
+    built.transactionBase64,
+    { encoding: "base64", sigVerify: false, commitment: "confirmed" },
   ]);
   if (!simulation?.value || simulation.value.err)
     throw new AppError(
       409,
       "The vault rejected this swap during simulation. Check funds, permissions, and route availability.",
     );
+  // A fully signed payload is broadcastable even when sent only for simulation.
+  // Keep every remote validation unsigned; the caller persists the signed
+  // outbox before any executable transaction bytes leave this process.
+  const signed = signExecutorTransaction(built.transaction, executor);
   return {
     ...signed,
     lastValidBlockHeight: built.lastValidBlockHeight,

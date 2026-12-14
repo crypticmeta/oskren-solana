@@ -40,11 +40,14 @@ Run from the repository root:
 ```sh
 cargo +1.98.1 test --manifest-path programs/strategy-vault/Cargo.toml --lib
 RUSTUP_TOOLCHAIN=1.98.1 cargo build-sbf --manifest-path programs/strategy-vault/Cargo.toml --sbf-out-dir programs/strategy-vault/target/deploy
+RUSTUP_TOOLCHAIN=1.98.1 cargo build-sbf --manifest-path programs/strategy-vault/tests/mock-router/Cargo.toml --sbf-out-dir programs/strategy-vault/target/test-router
 npx vitest run tests/vault-protocol.test.ts
 node --import tsx programs/strategy-vault/tests/validator-smoke.mjs
 ```
 
-`Cargo.lock` pins dependencies. The host Rust suite covers policy/nonce/expiry enforcement, entrypoint validation, owner controls, and pre/post settlement through an explicitly emulated Jupiter CPI. The optional validator smoke check loads the actual SBF binary into an isolated temporary local validator and simulates owner initialization through System CPI. It disables signature verification only for that side-effect-free local simulation, requires no private keys and sends nothing to a public cluster. It does not execute a real Jupiter route. Both the validator process and its RPC URL are test-local; `VAULT_TEST_RPC_PORT` can select another port.
+`Cargo.lock` pins dependencies. The host Rust suite covers policy/nonce/expiry enforcement, entrypoint validation, owner controls, and pre/post settlement through an explicitly emulated Jupiter CPI. The local runtime suite loads the actual vault SBF binary and a [test-only router](tests/mock-router/README.md) into an isolated temporary validator. It uses real classic SPL Token CPIs to simulate buys, sells, owner withdrawals, controls, native-reserve conservation and rejected-settlement rollback. The router is not Jupiter; no real Jupiter route is executed. Signature verification is disabled only in these local simulations; no private keys or public-cluster transactions are used. `VAULT_TEST_RPC_PORT` can select another local port.
+
+The [14 December 2026 engineering review](../../docs/strategy-vault-audit-2026-12-14.md) records fixes, remaining trust boundaries, the tested binary hash, validation evidence and a current deployment-cost estimate. This review is not an independent third-party security audit.
 
 Build artifacts and auto-generated deployment keypairs remain under ignored `target/`; never copy them into source or logs. Mainnet deployment, upgrade-authority choice, independent security review and separately authorized funded end-to-end Jupiter validation remain release requirements.
 

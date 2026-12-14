@@ -387,6 +387,15 @@ function checkOrder(
       "Jupiter could not construct a supported transaction. Check balances and available SOL.",
     );
   const decoded = decodeSwapTransaction(order.transaction, wallet);
+  if (
+    Object.values(decoded.transaction.signatures).some((signature) =>
+      signature?.some((byte) => byte !== 0),
+    )
+  )
+    throw new AppError(
+      502,
+      "The routing provider returned a signed transaction instead of an unsigned quote.",
+    );
   return {
     impact,
     nativeCost,
@@ -397,17 +406,13 @@ function checkOrder(
   };
 }
 
-async function preflightSwap(
-  quote: StoredQuote,
-  transactionBase64: string,
-  signed: boolean,
-): Promise<number> {
+async function preflightSwap(quote: StoredQuote): Promise<number> {
   const simulation = await solanaRpc("simulateTransaction", [
-    transactionBase64,
+    quote.transactionBase64,
     {
       encoding: "base64",
       commitment: "confirmed",
-      sigVerify: signed,
+      sigVerify: false,
       replaceRecentBlockhash: false,
     },
   ]);
@@ -592,11 +597,7 @@ export async function quoteLive(
       lastValidBlockHeight: checked.lastValidBlockHeight,
       blockhash: checked.decoded.message.lifetimeToken,
     };
-    quote.simulatedNativeDebitLamports = await preflightSwap(
-      quote,
-      quote.transactionBase64,
-      false,
-    );
+    quote.simulatedNativeDebitLamports = await preflightSwap(quote);
     quote.expiresAt = new Date(Date.now() + 45000).toISOString();
     await db.query(
       `UPDATE ${table("live_quotes")} SET status='superseded',updated_at=now() WHERE session_id=$1 AND item_id=$2 AND status='ready'`,
@@ -713,7 +714,10 @@ export async function executeLive(sessionId: string, input: unknown) {
         409,
         "The transaction expired before submission. Request a fresh quote.",
       );
-    await preflightSwap(quote, request.signedTransaction, true);
+    // The owner's signature was verified locally against these exact message
+    // bytes. Simulate only the unsigned quote: an RPC can broadcast executable
+    // signed bytes, which must not leave the process before the outbox commits.
+    await preflightSwap(quote);
     if (Date.parse(quote.expiresAt) <= Date.now())
       throw new AppError(
         409,

@@ -1,0 +1,187 @@
+{
+  "reviewDate": "2026-12-14",
+  "baselineCommit": "5f5a38889f7f2ff9eacaf2c2b9f0cb7e92038c57",
+  "deployed": false,
+  "fundsMoved": false,
+  "runtime": {
+    "runtime": "isolated local Solana validator",
+    "result": "passed",
+    "testedAt": "2026-12-14T17:45:39.440Z",
+    "vaultBinarySha256": "8593f973bec8092be4d0046e6967be493eda3c1323c0f5bac709ecfef50b2780",
+    "checks": [
+      "System CPI initialization and ABI",
+      "dust-funded PDA initialization",
+      "buy uses actual Token CPI and increments nonce",
+      "sell uses actual Token CPI",
+      "sequential buy/sell nonce and cumulative accounting",
+      "owner USDC withdrawal preserves recipient authorities",
+      "owner token withdrawal preserves recipient authorities",
+      "revoke still permits owner withdrawal",
+      "freeze can be undone by owner",
+      "fixed rate floor accepts sufficient output",
+      "wrapped SOL conservation uses real Token transfers",
+      "freeze blocks delegated swap",
+      "revoke blocks delegated swap",
+      "revocation cannot be undone",
+      "expired permission blocks delegated swap",
+      "expired transaction slot blocks swap",
+      "per-trade cap blocks oversized input",
+      "cumulative buy budget enforced",
+      "missing buy permission blocks swap",
+      "fixed rate floor rejects insufficient requested output",
+      "wrong nonce blocks swap",
+      "replayed nonce fails after first successful inner trade",
+      "excess input debit rejected after real Token CPI",
+      "insufficient output rejected after real Token CPI",
+      "missing delegate signer rejected",
+      "missing owner signer rejected",
+      "vault token account with delegate rejected",
+      "foreign recipient owner rejected",
+      "foreign recipient mint rejected",
+      "noncanonical recipient address rejected",
+      "unrelated writable vault-owned token account rejected",
+      "writable vault signer cannot pass through CPI"
+    ],
+    "checkCount": 32,
+    "actualSbfPrograms": [
+      "strategy vault",
+      "test-only mock router"
+    ],
+    "realTokenCpi": true,
+    "signatureVerification": false,
+    "sends": 0,
+    "realJupiterRouteTested": false,
+    "failedSimulationReturnedAccountSnapshots": false,
+    "postCpiRollbackCases": 2,
+    "rollbackEvidence": "failed runtime simulations report identical pre/post token balances after actual Token CPIs; failed account snapshots may be null; no public-chain or committed transaction claim"
+  },
+  "dependencies": {
+    "lockedDependencies": 182,
+    "knownVulnerabilityCount": 0,
+    "informationalWarnings": [
+      {
+        "advisory": "RUSTSEC-2025-0141",
+        "package": "bincode",
+        "version": "1.3.3",
+        "kind": "unmaintained"
+      }
+    ]
+  },
+  "cost": {
+    "checkedAtUtc": "2026-12-14T17:45:36.094689+00:00",
+    "binary": "programs/strategy-vault/target/deploy/oskren_strategy_vault.so",
+    "binaryBytes": 110480,
+    "binarySha256": "8593f973bec8092be4d0046e6967be493eda3c1323c0f5bac709ecfef50b2780",
+    "rpc": "https://api.mainnet-beta.solana.com",
+    "rpcSlot": 481497133,
+    "rentLamports": {
+      "program": 422300,
+      "programData": 284931475,
+      "bufferMinimum": 284910875,
+      "strategyPolicy": 1117550,
+      "classicAta": 754475
+    },
+    "prices": {
+      "usd": 57.01,
+      "inr": 5254.33,
+      "last_updated_at": 1797270323
+    },
+    "priceSource": "https://api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd,inr&include_last_updated_at=true",
+    "prioritySample": {
+      "samples": 150,
+      "minimumMicroLamportsPerCu": 0,
+      "medianMicroLamportsPerCu": 0,
+      "p95MicroLamportsPerCu": 0,
+      "maximumMicroLamportsPerCu": 0,
+      "scope": "unfiltered public RPC sample; not an account-specific deployment quote"
+    },
+    "cases": [
+      {
+        "samePayerAndUpgradeAuthority": true,
+        "defaultMaxLenBytes": 110480,
+        "writeChunkBytes": 1012,
+        "baselineWriteTransactionBytes": 219,
+        "writeChunks": 110,
+        "zeroChunksSkipped": 0,
+        "writeTransactions": 110,
+        "initialTransactions": 1,
+        "finalTransactions": 1,
+        "totalTransactions": 112,
+        "writeSignatures": 1,
+        "initialSignatures": 2,
+        "finalSignatures": 2,
+        "writeBaseFeeLamports": 5000,
+        "persistentProgramRentLamports": 285353775,
+        "peakFundingExcludingPriorityAndRetriesLamports": 285923775,
+        "minimumSol": 0.285923775,
+        "usdAtSnapshot": 16.300514412749997,
+        "inrAtSnapshot": 1502.3378686957499,
+        "explicitPriorityPriceChangesWriteChunkBytes": 960,
+        "nonrefundableBaseTransactionFeesLamports": 570000
+      },
+      {
+        "samePayerAndUpgradeAuthority": false,
+        "defaultMaxLenBytes": 110480,
+        "writeChunkBytes": 916,
+        "baselineWriteTransactionBytes": 315,
+        "writeChunks": 121,
+        "zeroChunksSkipped": 0,
+        "writeTransactions": 121,
+        "initialTransactions": 1,
+        "finalTransactions": 1,
+        "totalTransactions": 123,
+        "writeSignatures": 2,
+        "initialSignatures": 2,
+        "finalSignatures": 3,
+        "writeBaseFeeLamports": 10000,
+        "persistentProgramRentLamports": 285353775,
+        "peakFundingExcludingPriorityAndRetriesLamports": 286588775,
+        "minimumSol": 0.286588775,
+        "usdAtSnapshot": 16.33842606275,
+        "inrAtSnapshot": 1505.83199814575,
+        "explicitPriorityPriceChangesWriteChunkBytes": 864,
+        "nonrefundableBaseTransactionFeesLamports": 1235000
+      }
+    ],
+    "strategySetupRentLamports": 2626500,
+    "assumptions": [
+      "Agave CLI3.1.14 upgradeable-loader-v3 fresh deploy, no explicit --max-len, no --with-compute-unit-price, no failed/re-signed attempts",
+      "Program ID and buffer each have distinct signer addresses; direct deployment buffer authority equals upgrade authority",
+      "CLI funds buffer with full ProgramData rent; loader drains buffer back to payer before creating ProgramData. Peak rent is not doubled.",
+      "Program and ProgramData rent is a locked deposit, reclaimable by authority only by closing an upgradeable program; this disables the program and is not an operating-cost refund. Immutable program cannot be closed.",
+      "V1 contract has no policy/ATA close instruction, so per-strategy rent currently has no reclaim path through v1.",
+      "Existing app/worker hosting and provider subscriptions excluded; trading allocation and executor SOL are separate working balances."
+    ],
+    "sources": {
+      "cli": "https://github.com/anza-xyz/agave/blob/v3.1.14/cli/src/program.rs",
+      "computeBudget": "https://github.com/anza-xyz/agave/blob/v3.1.14/cli/src/compute_budget.rs",
+      "loader": "https://github.com/anza-xyz/agave/blob/v3.1.14/programs/bpf_loader/src/lib.rs"
+    },
+    "practicalBudgets": {
+      "deploymentPayerSol": 0.35,
+      "deploymentPayerUsd": 19.9535,
+      "deploymentPayerInr": 1839.0154999999997,
+      "smallTestExecutorWorkingFeeBalanceSol": 0.01,
+      "smallTestOwnerWorkingFeeAndRentBalanceSol": 0.005,
+      "smallTestTradingAllocationUsdc": 10,
+      "allSmallTestFundingSol": 0.365,
+      "allSmallTestFundingUsdIncludingTenUsdc": 30.80865,
+      "note": "Working balances and trading allocation are not deployment expenses; rent is locked account funding; base/priority fees are spent."
+    }
+  },
+  "applicationValidation": {
+    "command": "npm test -- --maxWorkers=1",
+    "result": "passed",
+    "testFiles": 58,
+    "tests": 730,
+    "durationSeconds": 103.44,
+    "typecheckPassed": true,
+    "productionBuildPassed": true,
+    "rustHostTestsPassed": 20,
+    "rustFormattingPassed": true,
+    "defaultParallelCommandPassed": false,
+    "parallelFailure": "existing worker-fairness 501-workspace case exceeded 15-second timeout; same file passed alone",
+    "isolatedSchedulingFileTestsPassed": 2,
+    "isolatedSchedulingFileDurationSeconds": 5.47
+  }
+}
