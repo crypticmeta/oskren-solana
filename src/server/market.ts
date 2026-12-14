@@ -32,6 +32,9 @@ export async function fetchCoinGeckoPrices(
   url.searchParams.set("ids", ASSETS.map((a) => a.id).join(","));
   url.searchParams.set("vs_currencies", "usd");
   url.searchParams.set("include_last_updated_at", "true");
+  url.searchParams.set("include_market_cap", "true");
+  url.searchParams.set("include_24hr_vol", "true");
+  url.searchParams.set("include_24hr_change", "true");
   url.searchParams.set("precision", "full");
   const response = await fetch(url, {
     headers: {
@@ -70,12 +73,27 @@ export async function fetchCoinGeckoPrices(
       timestamp <= Date.now() / 1000 + 5
         ? new Date(timestamp * 1000).toISOString()
         : null;
+    const metrics: NonNullable<Prices[string]["metrics"]> = {};
+    for (const [key, source, nonnegative] of [
+      ["market_cap_usd", "usd_market_cap", true],
+      ["volume_24h_usd", "usd_24h_vol", true],
+      ["change_24h_pct", "usd_24h_change", false],
+    ] as const) {
+      const metric = row[source];
+      if (
+        typeof metric === "number" &&
+        Number.isFinite(metric) &&
+        (!nonnegative || metric >= 0)
+      )
+        metrics[key] = String(metric);
+    }
     result[asset.id] = {
       assetId: asset.id,
       priceUsd: price,
       observedAt,
       fetchedAt,
       source: "coingecko",
+      ...(Object.keys(metrics).length ? { metrics } : {}),
     };
   }
   const dynamic = [...new Set(mints)].filter(
@@ -100,7 +118,7 @@ export async function fetchCoinGeckoPrices(
   return result;
 }
 
-/** Keyset pages cover every unexpired live workspace; an early 500-session page cannot starve later assets. */
+/** Durable workspaces remain observable regardless of browser credential lifetime. */
 export async function collectLiveTokenMints(
   db: Pick<PoolClient, "query"> = pool,
 ): Promise<string[]> {
@@ -108,7 +126,7 @@ export async function collectLiveTokenMints(
   let after = "";
   for (;;) {
     const result = await db.query(
-      `SELECT id,state->'assets' AS assets FROM ${table("sessions")} WHERE expires_at>now() AND state->'market'->>'mode'='live' AND id>$1 ORDER BY id LIMIT 500`,
+      `SELECT id,state->'assets' AS assets FROM ${table("sessions")} WHERE state->'market'->>'mode'='live' AND id>$1 ORDER BY id LIMIT 500`,
       [after],
     );
     for (const row of result.rows) {

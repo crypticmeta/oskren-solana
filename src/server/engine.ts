@@ -339,11 +339,8 @@ export function settleRun(state: AppState, run: ExitRun) {
 }
 
 export async function processQueuedJobs(limit = 30) {
-  await pool.query(
-    `UPDATE ${table("exit_jobs")} j SET status='cancelled',updated_at=now() FROM ${table("sessions")} s WHERE j.session_id=s.id AND j.status='queued' AND s.expires_at<=now()`,
-  );
   const jobs = await pool.query(
-    `SELECT j.id,j.session_id,j.run_id FROM ${table("exit_jobs")} j JOIN ${table("sessions")} s ON s.id=j.session_id WHERE j.status='queued' AND s.expires_at>now() ORDER BY j.created_at LIMIT $1`,
+    `SELECT j.id,j.session_id,j.run_id FROM ${table("exit_jobs")} j JOIN ${table("sessions")} s ON s.id=j.session_id WHERE j.status='queued' ORDER BY j.created_at LIMIT $1`,
     [limit],
   );
   for (const job of jobs.rows) {
@@ -380,8 +377,8 @@ export async function workerTick(livePrices?: Prices, liveError?: string) {
   // Idle workspaces read the shared market snapshot. Only active plans need
   // evaluation writes; oldest-first still rotates bounded active-plan batches.
   const sessions = await pool.query(
-    `SELECT id FROM ${table("sessions")} WHERE expires_at>now()
-     AND EXISTS (SELECT 1 FROM jsonb_array_elements(state->'plans') AS plan
+    `SELECT id FROM ${table("sessions")} WHERE
+     EXISTS (SELECT 1 FROM jsonb_array_elements(state->'plans') AS plan
                  WHERE plan->>'status'='active')
      ORDER BY updated_at ASC,id ASC LIMIT 500`,
   );

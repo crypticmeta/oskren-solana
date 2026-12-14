@@ -13,10 +13,18 @@ import { canonicalOrigin } from "./config";
 import { replayFixturesEnabled } from "./replay-policy";
 import { overlayMarketSnapshot } from "./market-snapshot";
 import { loadCatalogAssets } from "./token-catalog";
+import { automationAssetIds } from "../core/automation";
 
 const COOKIE = "exit_engine_session";
 const TOKEN_PATTERN = /^[a-f0-9]{64}$/;
-export type SessionContext = { id: string; setCookie?: string };
+const COOKIE_MAX_AGE = 400 * 24 * 60 * 60;
+const ROTATION_INTERVAL_MS = 30 * 24 * 60 * 60 * 1000;
+export type SessionContext = {
+  /** Permanent account/state ID. It is never a browser credential ID. */
+  id: string;
+  credentialId: string;
+  setCookie?: string;
+};
 
 export function createInitialState(
   ownerId: string,
@@ -78,6 +86,31 @@ function tokenHash(token: string) {
     : createHash("sha256").update(token).digest("hex");
 }
 
+function sessionCookie(token: string, origin: string) {
+  return `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${COOKIE_MAX_AGE}${origin.startsWith("https:") ? "; Secure" : ""}`;
+}
+
+/** Revoke browser access without changing account, strategy or execution state. */
+export async function revokeCredential(
+  accountId: string,
+  credentialId: string,
+) {
+  const result = await pool.query(
+    `UPDATE ${table("browser_credentials")} SET revoked_at=now()
+      WHERE id=$1 AND account_id=$2 AND revoked_at IS NULL`,
+    [credentialId, accountId],
+  );
+  return Boolean(result.rowCount);
+}
+
+export async function revokeAllCredentials(accountId: string) {
+  await pool.query(
+    `UPDATE ${table("browser_credentials")} SET revoked_at=now()
+      WHERE account_id=$1 AND revoked_at IS NULL`,
+    [accountId],
+  );
+}
+
 export async function getSession(request: Request): Promise<SessionContext> {
   const origin = canonicalOrigin(request);
   const cookie = (request.headers.get("cookie") || "")
@@ -86,9 +119,17 @@ export async function getSession(request: Request): Promise<SessionContext> {
     .find((x) => x.startsWith(COOKIE + "="));
   const token = cookie?.slice(COOKIE.length + 1);
   if (token && TOKEN_PATTERN.test(token)) {
+    const hash = tokenHash(token);
     const result = await pool.query(
-      `SELECT id,state->'market'->>'mode' AS market_mode FROM ${table("sessions")} WHERE token_hash=$1 AND expires_at>now()`,
-      [tokenHash(token)],
+      `SELECT account.id,account.state->'market'->>'mode' AS market_mode,
+        credential.id AS credential_id,credential.rotated_at,
+        credential.token_hash=$1 AS current_token
+      FROM ${table("browser_credentials")} credential
+      JOIN ${table("sessions")} account ON account.id=credential.account_id
+      WHERE credential.revoked_at IS NULL AND
+        (credential.token_hash=$1 OR
+          (credential.previous_token_hash=$1 AND credential.previous_valid_until>now()))`,
+      [hash],
     );
     if (result.rowCount) {
       const row = result.rows[0];
@@ -97,19 +138,53 @@ export async function getSession(request: Request): Promise<SessionContext> {
           upgradeDemoMarket(state);
         });
       }
-      return { id: row.id };
+      let setCookie: string | undefined;
+      if (
+        row.current_token &&
+        Date.now() - new Date(row.rotated_at).getTime() >= ROTATION_INTERVAL_MS
+      ) {
+        const rotated = randomBytes(32).toString("hex");
+        // Only one concurrent request rotates. Requests already in flight can
+        // finish with the previous token during a short, bounded grace period.
+        const changed = await pool.query(
+          `UPDATE ${table("browser_credentials")}
+          SET previous_token_hash=token_hash,previous_valid_until=now()+interval '5 minutes',
+            token_hash=$3,rotated_at=now(),last_seen_at=now()
+          WHERE id=$1 AND token_hash=$2 AND revoked_at IS NULL`,
+          [row.credential_id, hash, tokenHash(rotated)],
+        );
+        if (changed.rowCount) setCookie = sessionCookie(rotated, origin);
+      } else {
+        await pool.query(
+          `UPDATE ${table("browser_credentials")} SET last_seen_at=now()
+          WHERE id=$1 AND last_seen_at<now()-interval '1 day'`,
+          [row.credential_id],
+        );
+      }
+      return {
+        id: row.id,
+        credentialId: row.credential_id,
+        ...(setCookie ? { setCookie } : {}),
+      };
     }
   }
   const nextToken = randomBytes(32).toString("hex");
   const id = randomUUID();
-  await pool.query(
-    `INSERT INTO ${table("sessions")}(id, token_hash, state) VALUES ($1,$2,$3)`,
-    [id, tokenHash(nextToken), JSON.stringify(createInitialState(id))],
-  );
-  const secure = origin.startsWith("https:");
+  const credentialId = randomUUID();
+  await transaction(async (db) => {
+    await db.query(
+      `INSERT INTO ${table("sessions")}(id, token_hash, state,credentials_migrated) VALUES ($1,$2,$3,true)`,
+      [id, tokenHash(nextToken), JSON.stringify(createInitialState(id))],
+    );
+    await db.query(
+      `INSERT INTO ${table("browser_credentials")}(id,account_id,token_hash) VALUES ($1,$2,$3)`,
+      [credentialId, id, tokenHash(nextToken)],
+    );
+  });
   return {
     id,
-    setCookie: `${COOKIE}=${nextToken}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800${secure ? "; Secure" : ""}`,
+    credentialId,
+    setCookie: sessionCookie(nextToken, origin),
   };
 }
 
@@ -119,6 +194,14 @@ async function hydrateAssets(
   db: Pick<PoolClient, "query"> = pool,
 ) {
   const ids = new Set(ASSETS.map((asset) => asset.id));
+  if (state.hasAutomations) {
+    const automations = await db.query(
+      `SELECT definition FROM ${table("automation_strategies")} WHERE account_id=$1`,
+      [state.ownerId],
+    );
+    for (const row of automations.rows)
+      for (const id of automationAssetIds(row.definition)) ids.add(id);
+  }
   for (const asset of state.assets || []) ids.add(asset.id);
   for (const id of Object.keys(state.portfolio?.balances || {})) ids.add(id);
   for (const basket of state.baskets)
@@ -143,13 +226,13 @@ export async function lockedState<T>(
 ): Promise<T> {
   return transaction(async (db) => {
     const result = await db.query(
-      `SELECT state FROM ${table("sessions")} WHERE id=$1 AND expires_at>now() FOR UPDATE`,
+      `SELECT state FROM ${table("sessions")} WHERE id=$1 FOR UPDATE`,
       [sessionId],
     );
     if (!result.rowCount)
       throw new AppError(
         401,
-        "Session expired. Refresh to start a new session.",
+        "Workspace not found. Reconnect your wallet to recover access.",
       );
     const state = result.rows[0].state as AppState;
     await hydrateAssets(state, db);
@@ -165,11 +248,14 @@ export async function lockedState<T>(
 
 export async function readState(sessionId: string): Promise<AppState> {
   const result = await pool.query(
-    `SELECT state FROM ${table("sessions")} WHERE id=$1 AND expires_at>now()`,
+    `SELECT state FROM ${table("sessions")} WHERE id=$1`,
     [sessionId],
   );
   if (!result.rowCount)
-    throw new AppError(401, "Session expired. Refresh to start a new session.");
+    throw new AppError(
+      401,
+      "Workspace not found. Reconnect your wallet to recover access.",
+    );
   const state = result.rows[0].state as AppState;
   // Display metadata and capabilities come from the registry, including for old sessions.
   await hydrateAssets(state);

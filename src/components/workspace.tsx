@@ -48,7 +48,9 @@ import {
 import { shortAddress, time } from "@/client/format";
 import { PortfolioView, AssetMark } from "./portfolio-view";
 import { PortfolioWelcome } from "./portfolio-welcome";
-import { RuleBuilder } from "./rule-builder";
+import { RuleWorkspace } from "./rule-workspace";
+import { AutomationPanel } from "./automation-panel";
+import { AutomationOverview } from "./automation-overview";
 import Decimal from "decimal.js";
 import { flowRuleLabel } from "@/core/flow";
 import { ActivityView, PlansView, FlowPlanActions } from "./plan-views";
@@ -829,6 +831,9 @@ export function Workspace({ view }: { view: View }) {
                     wait until fresh market data returns.
                   </p>
                 )}
+              {view === "portfolio" && (
+                <AutomationOverview accountId={state.ownerId} />
+              )}
               {view === "portfolio" && !walletConnected && (
                 <PortfolioWelcome state={state} executionMode={executionMode} />
               )}
@@ -850,40 +855,65 @@ export function Workspace({ view }: { view: View }) {
                 />
               )}
               {view === "rules" && (
-                <RuleBuilder
-                  state={state}
-                  command={command}
-                  busy={busy}
-                  executionMode={executionMode}
-                  newBasket={() => openModal("basket")}
-                />
+                <Suspense fallback={<WorkspaceSkeleton view="rules" />}>
+                  <RuleWorkspace
+                    state={state}
+                    command={command}
+                    busy={busy}
+                    executionMode={executionMode}
+                    newBasket={() => openModal("basket")}
+                    refresh={refresh}
+                  />
+                </Suspense>
               )}
               {view === "plans" && (
-                <PlansView
-                  state={state}
-                  command={command}
-                  busy={busy}
-                  activate={setActivation}
-                  edit={(plan) => {
-                    if (!canEditPlan(plan, state.runs)) {
-                      router.push(planEditHref("copy", plan.id));
-                      return;
-                    }
-                    if (plan.status === "draft")
-                      router.push(planEditHref("edit", plan.id));
-                    else setPlanEditConfirmation(plan);
-                  }}
-                />
+                <>
+                  <AutomationPanel
+                    state={state}
+                    executionMode={executionMode}
+                    view="plans"
+                    refresh={refresh}
+                  />
+                  {!!state.plans.length && (
+                    <PlansView
+                      embedded
+                      state={state}
+                      command={command}
+                      busy={busy}
+                      activate={setActivation}
+                      edit={(plan) => {
+                        if (!canEditPlan(plan, state.runs)) {
+                          router.push(planEditHref("copy", plan.id));
+                          return;
+                        }
+                        if (plan.status === "draft")
+                          router.push(planEditHref("edit", plan.id));
+                        else setPlanEditConfirmation(plan);
+                      }}
+                    />
+                  )}
+                </>
               )}
               {view === "activity" && (
-                <ActivityView
-                  state={state}
-                  command={command}
-                  busy={busy}
-                  refresh={async () => {
-                    await refresh();
-                  }}
-                />
+                <>
+                  <AutomationPanel
+                    state={state}
+                    executionMode={executionMode}
+                    view="activity"
+                    refresh={refresh}
+                  />
+                  {!!state.runs.length && (
+                    <ActivityView
+                      embedded
+                      state={state}
+                      command={command}
+                      busy={busy}
+                      refresh={async () => {
+                        await refresh();
+                      }}
+                    />
+                  )}
+                </>
               )}
               <footer className="workspace-footer">
                 <div>

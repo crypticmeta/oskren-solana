@@ -112,7 +112,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
       await pool.query(`DROP SCHEMA "${process.env.DB_SCHEMA}" CASCADE`);
       await pool.end();
     });
-    beforeEach(() => {
+    beforeEach(async () => {
+      // Each case represents a different account lifecycle, not another device
+      // recovering the same wallet account from the preceding case.
+      await pool.query(`TRUNCATE ${table("sessions")} CASCADE`);
       failure = false;
       empty = false;
       wrongOwner = false;
@@ -325,7 +328,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(state.walletImport?.error).toBeUndefined();
     });
 
-    it("preserves a same-wallet simulation copy through reauthentication/failure while marking it unavailable", async () => {
+    it("preserves a same-wallet simulation copy through reauthentication and explicit import failure", async () => {
       const s = await session();
       await connect(s.id);
       let state = await importWallet(s.id);
@@ -339,7 +342,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       const copy = structuredClone(state.portfolio);
       state = await connect(s.id);
       expect(state.portfolio).toEqual(copy);
-      expect(state.walletImport?.status).toBe("pending");
+      expect(state.walletImport?.status).toBe("ready");
       failure = true;
       await expect(importWallet(s.id)).rejects.toMatchObject({ status: 502 });
       state = await readState(s.id);
@@ -370,7 +373,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect((await readState(s.id)).walletImport?.status).toBe("error");
     });
 
-    it("prevents an older import from overwriting a newly verified wallet", async () => {
+    it("keeps an older account import isolated when this device switches wallets", async () => {
       const s = await session();
       await connect(s.id);
       const wait = deferred<unknown>(),
@@ -380,16 +383,18 @@ describe.skipIf(!process.env.DATABASE_URL)(
         return wait.promise;
       });
       const importing = importWallet(s.id);
-      const rejected = expect(importing).rejects.toMatchObject({ status: 409 });
       await entered.promise;
       let state = await connect(s.id, keysB);
+      expect(state.ownerId).not.toBe(s.id);
       expect(state.portfolio).toBeNull();
-      state = await importWallet(s.id);
+      const secondId = state.ownerId;
+      state = await importWallet(secondId);
       expect(state.walletImport?.status).toBe("ready");
       const ready = structuredClone(state);
       wait.resolve(tokens(addressA, "999"));
-      await rejected;
-      state = await readState(s.id);
+      const old = await importing;
+      expect(old.walletAddress).toBe(addressA);
+      state = await readState(secondId);
       expect(state.walletAddress).toBe(addressB);
       expect(state.portfolio).toEqual(ready.portfolio);
       expect(state.walletImport).toEqual(ready.walletImport);
@@ -462,7 +467,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       await expect(importWallet(s.id)).rejects.toMatchObject({ status: 401 });
     });
 
-    it("protects unfinished allocations from wallet switching, refresh and disconnect", async () => {
+    it("preserves unfinished allocations when switching devices to another wallet and blocks destructive snapshot changes", async () => {
       const s = await session();
       await connect(s.id);
       await importWallet(s.id);
@@ -477,7 +482,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
       await command(s.id, { type: "activate", planId: state.plans.at(-1)!.id });
       state = await readState(s.id);
       const copy = structuredClone(state.portfolio);
-      await expect(connect(s.id, keysB)).rejects.toMatchObject({ status: 409 });
+      const other = await connect(s.id, keysB);
+      expect(other.ownerId).not.toBe(s.id);
+      expect(other.walletAddress).toBe(addressB);
       await expect(importWallet(s.id)).rejects.toMatchObject({ status: 409 });
       await expect(disconnectWallet(s.id)).rejects.toMatchObject({
         status: 409,

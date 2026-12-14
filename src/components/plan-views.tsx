@@ -300,12 +300,14 @@ export function PlansView({
   busy,
   activate,
   edit,
+  embedded = false,
 }: {
   state: AppState;
   command: (value: Command) => Promise<boolean>;
   busy: boolean;
   activate: (plan: Plan) => void;
   edit: (plan: Plan) => void;
+  embedded?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
@@ -335,7 +337,7 @@ export function PlansView({
     <>
       <div className="page-title">
         <div>
-          <h1>Plans</h1>
+          {embedded ? <h2>Visual graph plans</h2> : <h1>Plans</h1>}
           <p>Manage your signals, conditions and trade actions.</p>
         </div>
         {!!state.plans.length && (
@@ -664,11 +666,13 @@ export function ActivityView({
   command,
   busy,
   refresh,
+  embedded = false,
 }: {
   state: AppState;
   command: (value: Command) => Promise<boolean>;
   busy: boolean;
   refresh: () => Promise<void>;
+  embedded?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
@@ -714,7 +718,11 @@ export function ActivityView({
     <>
       <div className="page-title">
         <div>
-          <h1>Activity</h1>
+          {embedded ? (
+            <h2>Visual graph trades and approvals</h2>
+          ) : (
+            <h1>Activity</h1>
+          )}
           <p>Follow each trigger, approval and trade result.</p>
         </div>
       </div>

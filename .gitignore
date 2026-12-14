@@ -16,6 +16,7 @@ next-env.d.ts
 *.key
 *.p12
 *.pfx
+**/*-keypair.json
 *.dump
 *.backup
 *.sql.gz

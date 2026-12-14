@@ -10,7 +10,7 @@ import {
   type Plan,
 } from "../core";
 import { event } from "./commands";
-import { table } from "./db";
+import { pool, table } from "./db";
 import { AppError } from "./errors";
 import {
   hasUnresolvedTransactions,
@@ -732,8 +732,9 @@ export async function executeLive(sessionId: string, input: unknown) {
     });
     updateRun(state, run);
     await db.query(
-      `UPDATE ${table("live_quotes")} SET status='submitted',transaction_signature=$2,updated_at=now() WHERE id=$1`,
-      [quote.quoteId, signature],
+      `UPDATE ${table("live_quotes")} SET status='submitted',transaction_signature=$2,
+       signed_transaction=$3,next_dispatch_at=now(),updated_at=now() WHERE id=$1`,
+      [quote.quoteId, signature, request.signedTransaction],
     );
     event(
       state,
@@ -744,44 +745,178 @@ export async function executeLive(sessionId: string, input: unknown) {
     return { quote, signature };
   });
   if (!submission) return readState(sessionId);
-  try {
-    const response = await fetch("https://api.jup.ag/swap/v2/execute", {
-      method: "POST",
-      headers: jupiterHeaders(),
-      body: JSON.stringify({
-        signedTransaction: request.signedTransaction,
-        requestId: submission.quote.requestId,
-        lastValidBlockHeight: submission.quote.lastValidBlockHeight,
-      }),
-      signal: AbortSignal.timeout(35000),
-      cache: "no-store",
-      redirect: "error",
-    });
-    // Provider success is not used as accounting evidence. The stored signature is reconciled below.
-    if (!response.ok) throw new Error();
-    const result = await response.json();
-    if (result.signature && result.signature !== submission.signature)
-      throw new Error();
-  } catch {
-    await markUnknown(
-      sessionId,
-      submission.quote,
-      "Submission outcome is uncertain. Reconcile this signature before any retry.",
-    );
-  }
-  try {
-    await reconcileLive(sessionId, {
-      runId: submission.quote.runId,
-      itemId: submission.quote.itemId,
-    });
-  } catch {
-    await markUnknown(
-      sessionId,
-      submission.quote,
-      "We couldn’t confirm this transaction yet. Check its status before trying another swap.",
-    );
-  }
+  // The durable record now owns delivery. If the process stops here, a worker
+  // resumes the same signed transaction; it never needs another wallet prompt.
+  const claim = await claimLiveDispatch(submission.quote.quoteId);
+  if (claim) await dispatchLiveClaim(claim, true);
   return readState(sessionId);
+}
+
+type LiveDispatchClaim = {
+  id: string;
+  session_id: string;
+  payload: StoredQuote;
+  transaction_signature: string;
+  signed_transaction: string | null;
+  dispatch_attempts: number;
+  dispatch_lease_token: string;
+};
+
+async function claimLiveDispatch(
+  quoteId?: string,
+): Promise<LiveDispatchClaim | null> {
+  const lease = randomUUID();
+  const result = await pool.query(
+    `WITH candidate AS (
+      SELECT id FROM ${table("live_quotes")}
+      WHERE status IN ('submitted','outcome_unknown')
+        AND next_dispatch_at<=now()
+        AND (dispatch_lease_until IS NULL OR dispatch_lease_until<=now())
+        ${quoteId ? "AND id=$2" : ""}
+      ORDER BY next_dispatch_at,id FOR UPDATE SKIP LOCKED LIMIT 1
+    ) UPDATE ${table("live_quotes")} q
+      SET dispatch_lease_token=$1,dispatch_lease_until=now()+interval '120 seconds'
+      FROM candidate WHERE q.id=candidate.id
+      RETURNING q.id,q.session_id,q.payload,q.transaction_signature,q.signed_transaction,
+        q.dispatch_attempts,q.dispatch_lease_token`,
+    quoteId ? [lease, quoteId] : [lease],
+  );
+  return result.rows[0] || null;
+}
+
+async function dispatchLiveClaim(claim: LiveDispatchClaim, initial = false) {
+  let attempts = claim.dispatch_attempts;
+  let delaySeconds = 10;
+  const quote = claim.payload;
+  try {
+    // A recovered attempt may have landed before the previous process stopped.
+    // Observe that signature before considering another delivery of its bytes.
+    const disposition = initial
+      ? "pending"
+      : await reconcileLiveRecord(claim.session_id, {
+          runId: quote.runId,
+          itemId: quote.itemId,
+        });
+    if (disposition !== "pending") return;
+    await mainnet();
+    const height = await solanaRpc("getBlockHeight", [
+      { commitment: "confirmed" },
+    ]);
+    if (!Number.isSafeInteger(height) || height < 0)
+      throw new Error("Block height unavailable.");
+    if (
+      !claim.signed_transaction ||
+      height >= quote.lastValidBlockHeight ||
+      attempts >= 12
+    ) {
+      // An expired blockhash or an absent RPC status does not prove that an
+      // earlier delivery failed. Keep its reservation and reconcile later.
+      delaySeconds = 60;
+      return;
+    }
+    if (
+      verifySignedSwap(
+        quote.transactionBase64,
+        claim.signed_transaction,
+        quote.walletAddress,
+        quote.messageHash,
+      ) !== claim.transaction_signature
+    )
+      throw new Error("Stored transaction signature mismatch.");
+    const admitted = await pool.query(
+      `UPDATE ${table("live_quotes")} SET dispatch_attempts=dispatch_attempts+1,
+       last_dispatch_at=now() WHERE id=$1 AND dispatch_lease_token=$2
+       AND dispatch_lease_until>now() AND status IN ('submitted','outcome_unknown') RETURNING dispatch_attempts`,
+      [claim.id, claim.dispatch_lease_token],
+    );
+    if (!admitted.rowCount) return;
+    attempts = admitted.rows[0].dispatch_attempts;
+    let result: { signature?: string; code?: number };
+    try {
+      const response = await fetch("https://api.jup.ag/swap/v2/execute", {
+        method: "POST",
+        headers: jupiterHeaders(),
+        body: JSON.stringify({
+          signedTransaction: claim.signed_transaction,
+          requestId: quote.requestId,
+          lastValidBlockHeight: quote.lastValidBlockHeight,
+        }),
+        signal: AbortSignal.timeout(12000),
+        cache: "no-store",
+        redirect: "error",
+      });
+      if (!response.ok) throw new Error("Submission response unavailable.");
+      result = await response.json();
+    } catch {
+      result = { code: -1 };
+    }
+    // Jupiter's cached order can disappear before the signed transaction's
+    // blockhash expires. These routes are fully signed (RFQ is excluded), so
+    // the exact approved bytes remain deliverable through the verified RPC.
+    if (result.code === -1) {
+      const signature = await solanaRpc("sendTransaction", [
+        claim.signed_transaction,
+        {
+          encoding: "base64",
+          skipPreflight: false,
+          preflightCommitment: "confirmed",
+          maxRetries: 2,
+        },
+      ]);
+      if (signature !== claim.transaction_signature)
+        throw new Error("RPC returned another signature.");
+    }
+    // Provider success is not accounting evidence. Only chain reconciliation
+    // below can release reservations or record received tokens.
+    if (result.signature && result.signature !== claim.transaction_signature)
+      throw new Error("Submission returned another signature.");
+  } catch {
+    await markUnknown(
+      claim.session_id,
+      quote,
+      "Submission or confirmation is uncertain. Automatic recovery will check the original transaction; its funds remain reserved.",
+    );
+  } finally {
+    try {
+      await reconcileLiveRecord(claim.session_id, {
+        runId: quote.runId,
+        itemId: quote.itemId,
+      });
+    } catch {
+      await markUnknown(
+        claim.session_id,
+        quote,
+        "We couldn’t verify this transaction yet. Automatic recovery will keep checking its original signature.",
+      );
+    }
+    const backoff = Math.min(
+      60,
+      Math.max(delaySeconds, 5 * 2 ** Math.min(attempts, 4)),
+    );
+    await pool.query(
+      `UPDATE ${table("live_quotes")} SET dispatch_lease_token=NULL,dispatch_lease_until=NULL,
+       next_dispatch_at=now()+make_interval(secs => $3::int)
+       WHERE id=$1 AND dispatch_lease_token=$2`,
+      [claim.id, claim.dispatch_lease_token, backoff],
+    );
+  }
+}
+
+/** Deliver and reconcile approved transactions without any browser activity. */
+export async function processLiveOutbox(
+  limit = 5,
+): Promise<{ processed: number }> {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100)
+    throw new Error("Invalid live dispatch batch size.");
+  let processed = 0;
+  const startedAt = Date.now();
+  while (processed < limit && Date.now() - startedAt < 20000) {
+    const claim = await claimLiveDispatch();
+    if (!claim) break;
+    await dispatchLiveClaim(claim);
+    processed++;
+  }
+  return { processed };
 }
 
 async function markUnknown(
@@ -822,16 +957,17 @@ function tokenTotal(rows: unknown, wallet: string, mint: string): bigint {
   return total;
 }
 
-export async function reconcileLive(sessionId: string, input: unknown) {
+async function reconcileLiveRecord(sessionId: string, input: unknown) {
   const request = reconcileInput.parse(input);
-  await lockedState(sessionId, async (state, db) => {
+  return lockedState(sessionId, async (state, db) => {
     const { wallet, run, item, pair } = findItem(
       state,
       request.runId,
       request.itemId,
       false,
     );
-    if (item.status === "confirmed" || item.status === "failed") return;
+    if (item.status === "confirmed" || item.status === "failed")
+      return "settled" as const;
     if (
       !["submitted", "outcome_unknown"].includes(item.status) ||
       !item.transactionSignature
@@ -869,7 +1005,7 @@ export async function reconcileLive(sessionId: string, input: unknown) {
         [quote.quoteId],
       );
       updateRun(state, run);
-      return;
+      return "pending" as const;
     }
     if (status.err) {
       item.status = "failed";
@@ -888,7 +1024,7 @@ export async function reconcileLive(sessionId: string, input: unknown) {
         [quote.quoteId],
       );
       updateRun(state, run);
-      return;
+      return "settled" as const;
     }
     const chain = await solanaRpc("getTransaction", [
       item.transactionSignature,
@@ -1018,6 +1154,13 @@ export async function reconcileLive(sessionId: string, input: unknown) {
       );
     }
     updateRun(state, run);
+    return item.status === "confirmed"
+      ? ("settled" as const)
+      : ("unverified" as const);
   });
+}
+
+export async function reconcileLive(sessionId: string, input: unknown) {
+  await reconcileLiveRecord(sessionId, input);
   return readState(sessionId);
 }

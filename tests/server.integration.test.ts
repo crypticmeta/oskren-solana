@@ -179,7 +179,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(after.walletAddress).toBeUndefined();
     });
 
-    it("cancels expired-session jobs without poisoning other sessions", async () => {
+    it("continues account-owned jobs beyond legacy browser expiry", async () => {
       const old = await session();
       await plan(old.id);
       await command(old.id, { type: "replayTick", scenario: "trigger" });
@@ -200,7 +200,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
             [old.id],
           )
         ).rows[0].status,
-      ).toBe("cancelled");
+      ).toBe("done");
+      expect((await readState(old.id)).runs[0].status).toBe("simulated");
     });
 
     it("verifies exact wallet challenges and prevents signature replay", async () => {

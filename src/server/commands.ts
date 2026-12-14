@@ -24,6 +24,7 @@ import { isSolanaMint, getAsset } from "../core/registry";
 import { resolveSolanaToken, mergeCatalogAssets } from "./token-catalog";
 import { fetchSolanaTokenPrices } from "./solana-data";
 import { AppError } from "./errors";
+import { requireMutablePaperPortfolio } from "./automation-portfolio-guard";
 import { replayFixturesEnabled } from "./replay-policy";
 import {
   hasUnresolvedTransactions,
@@ -275,6 +276,7 @@ export async function command(sessionId: string, input: unknown) {
       return;
     }
     if (cmd.type === "reset") {
+      await requireMutablePaperPortfolio(sessionId, db);
       if (hasUnresolvedTransactions(state))
         throw new AppError(
           409,
@@ -458,6 +460,8 @@ export async function command(sessionId: string, input: unknown) {
       return;
     }
     if (cmd.type === "setMarketMode") {
+      if (cmd.mode !== state.market.mode)
+        await requireMutablePaperPortfolio(sessionId, db);
       if (cmd.mode === "replay" && !replayFixturesEnabled())
         throw new AppError(
           409,

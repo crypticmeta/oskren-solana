@@ -8,8 +8,11 @@ Build a flow that watches a market signal, checks your conditions, and buys or s
 
 > **MVP status:** Demo uses real CoinGecko market data and simulated execution. Live mode is implemented, but **has not been tested end to end with a funded wallet**. Automated provider/RPC tests, a deployed website, and working market data do not establish that real swaps work. Start with Demo.
 
+The implementation includes persistent account-owned strategies, single Buy/Sell actions, optional DCA, lifecycle conditions, a durable scheduler and an owner-controlled Solana vault program. The program is a separate on-chain deployment; Live vault execution requires operator configuration and explicit owner authorisation. Read [unattended automation](docs/unattended-automation.md) for operation, recovery and release requirements.
+
 ## What you can build
 
+- Choose a single Buy, a single Sell, or optional DCA under Rules → Actions, with independent start, pause/resume, stop and exit conditions.
 - Drag Signal, price Condition, AND, OR, NOT, Buy and Sell blocks onto a canvas. Open a block to edit its settings in a modal.
 - Combine conditions and connect each action to its own trigger. Several actions can share a condition; each action runs once, independently.
 - Search Solana tokens by name, symbol or full mint address, with logos, current indicative prices and copyable addresses where available.
@@ -28,12 +31,12 @@ Build a flow that watches a market signal, checks your conditions, and buys or s
 | Execution                | Updates the simulated ledger; no wallet transaction                      | Intended to request a Jupiter quote, obtain explicit wallet approval, submit and reconcile each swap |
 | Verification             | Automated tests and browser checks; simulated trades have been exercised | Provider/RPC fixtures only; real wallet approval and funded settlement remain unverified             |
 
-The worker never holds private keys, signs transactions or trades unattended. A wallet login signature verifies address ownership; it does not approve a swap. Changing the header mode affects new plans and does not convert an existing Demo plan into a Live plan.
+The table describes the legacy visual graph flow. The new Actions editor supports owner-authorised vault strategies without per-swap wallet prompts when live automation is configured. The worker uses an operator-owned delegated key; it never receives the owner's wallet key. Wallet login proves ownership without granting spending permission. Existing plans retain their original execution mode and approval requirements.
 
 ## Try the Demo
 
 1. Open [app.oskren.space](https://app.oskren.space), keep **Demo** selected, and wait for market prices to load. No wallet is required to use sample holdings.
-2. Open **Rules**. Connect a Signal to a price Condition, then connect the condition to a Buy or Sell block. Add AND, OR or NOT to manage multiple conditions.
+2. Open **Rules → Visual graph**. Connect a Signal to a price Condition, then connect the condition to a Buy or Sell block. Add AND, OR or NOT to manage multiple conditions. The **Actions** editor is the alternative for persistent single trades and optional DCA.
 3. Open each block to choose its token, threshold and amount. A new price condition starts from its signal's current fresh price. Buy uses a USDC budget; Sell uses a percentage of selected holdings.
 4. Save the Demo draft, review it in **Plans**, then activate it. A condition that is already satisfied can trigger on the next evaluation.
 5. Check **Activity** for simulated outcomes. Refresh to confirm that the plan, balances and history persist.
@@ -115,7 +118,7 @@ In a second terminal, from the same repository:
 npm run worker
 ```
 
-The worker collects shared market observations and evaluates active plans. Without it, the interface can load but prices and plan progress will not continue updating. The default provider poll interval is 60 seconds; the worker evaluates plans between market refreshes. A first observation requires an active browser workspace and valid provider access.
+The worker collects shared market observations, evaluates active plans and persistent strategies, dispatches authorised transactions and reconciles pending outcomes. Without it, the interface can load but strategies will not progress. The default provider poll interval is 60 seconds; evaluation continues between market refreshes. An existing live-data workspace and valid provider access are required; the browser can remain closed.
 
 `MARKET_POLL_INTERVAL_SECONDS` and `MAX_OBSERVATION_AGE_SECONDS` are configurable in `.env.example`. The supported observation-age window is 10–120 seconds. Unavailable API access is shown as unavailable data; Demo does not fall back to fictional market prices.
 
@@ -139,7 +142,7 @@ Market data is provided by [CoinGecko API](https://www.coingecko.com/en/api). Pr
 - **Trading pairs** use mainnet USDC: Buy spends USDC; Sell receives USDC. Native SOL is retained for network fees. Wrapped SOL has its own mint and is labeled WSOL.
 - **Experimental Live execution** integrates Jupiter Swap V2 order/execute with wallet signing, quote expiry, input reservations, transaction-message binding and chain reconciliation. These controls have automated fixture coverage; a funded end-to-end swap is still untested.
 
-Oskren does not request or store seed phrases or private keys. Connecting a wallet does not grant unattended spending permission. The implemented Live flow requires separate approval for every swap.
+Oskren never requests the owner's seed phrase or wallet private key. Connecting a wallet grants no spending permission. Legacy graph swaps retain individual approval; new vault strategies require explicit owner authorisation of the allocated funds and policy. Only the worker receives the operator's separate delegated key. See the [vault trust boundaries and deployment requirements](docs/unattended-automation.md).
 
 ## Architecture
 
@@ -155,7 +158,7 @@ Next.js UI and server API ─── CoinGecko / Solana RPC / Jupiter
 Persistent worker ────────── CoinGecko market collection
 ```
 
-The API owns session authorization, validation, wallet verification and command handling. PostgreSQL stores workspace state, token identity, input reservations, durable jobs and quote records. The worker evaluates each action's connected conditions, processes simulated fills and leaves wallet actions waiting for approval.
+The API owns credential authorization, validation, wallet verification and command handling. PostgreSQL stores account-owned strategies, token identity, reservations, durable jobs, quote records and transaction attempts. The worker evaluates conditions, processes Demo fills, executes authorised vault trades and reconciles submitted transactions. Legacy visual graph wallet actions retain their approval flow.
 
 ```text
 src/app/          Pages, layouts and API handlers

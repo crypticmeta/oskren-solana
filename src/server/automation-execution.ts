@@ -1,0 +1,1231 @@
+import { createHash, randomUUID } from "node:crypto";
+import Decimal from "decimal.js";
+import { z } from "zod";
+import type { PoolClient } from "pg";
+import {
+  address,
+  getCompiledTransactionMessageDecoder,
+  getTransactionDecoder,
+  type Instruction,
+} from "@solana/kit";
+import {
+  automationDefinitionSchema,
+  evaluateAutomationPredicate,
+  unknownAutomationControls,
+  settleAutomationIntent,
+  cancelAutomationIntent,
+  controlAutomation,
+  transitionAutomation,
+  type AutomationIntent,
+  type AutomationRuntime,
+} from "../core/automation";
+import { evaluateCondition } from "../core/engine";
+import type { AppState } from "../core/types";
+import { getAsset } from "../core/registry";
+import { pool, table, transaction } from "./db";
+import { lockedState } from "./session";
+import { observationMaxAgeSeconds } from "./config";
+import { AppError } from "./errors";
+import { requireAllowedAutomationOwner } from "./automation-access";
+import { solanaRpc } from "./wallet";
+import { contextFor, type StoredAutomation } from "./automation";
+import { decodeSwapTransaction, verifySignedSwap } from "./live-transaction";
+import {
+  assertAutomationNetwork,
+  createTokenAccount,
+  executorKeypair,
+  executorAddress,
+  signExecutorTransaction,
+  transferChecked,
+  unsignedVaultTransaction,
+  vaultProgramAddress,
+} from "./vault-transport";
+import {
+  buildInitializeInstruction,
+  buildTradeInstruction,
+  buildRevokeInstruction,
+  buildWithdrawInstruction,
+  decodeVaultPolicy,
+  deriveTokenAccountAddress,
+  deriveVaultAddress,
+  JUPITER_PROGRAM,
+  MAX_U64,
+  TOKEN_PROGRAM,
+  USDC_MINT,
+  type InitializeVaultInput,
+} from "./vault-protocol";
+
+function policyHash(strategy: StoredAutomation) {
+  return createHash("sha256")
+    .update(
+      JSON.stringify(automationDefinitionSchema.parse(strategy.definition)),
+    )
+    .digest("hex");
+}
+async function vaultIdentity(
+  owner: string,
+  strategy: StoredAutomation,
+  db: Pick<PoolClient, "query"> = pool,
+) {
+  const account = await db.query(
+    `SELECT wallet_address FROM ${table("wallet_accounts")} WHERE account_id=$1`,
+    [owner],
+  );
+  const wallet = account.rows[0]?.wallet_address;
+  if (!wallet)
+    throw new AppError(
+      409,
+      "Verify the owner wallet before authorising a vault.",
+    );
+  const programAddress = vaultProgramAddress();
+  const states = await db.query(
+    `SELECT state FROM ${table("sessions")} WHERE id=$1`,
+    [owner],
+  );
+  const state = states.rows[0]?.state as AppState;
+  const asset = getAsset(strategy.definition.action.assetId, state.assets);
+  if (
+    !asset?.mint ||
+    !asset.canSell ||
+    (asset.tokenProgram && asset.tokenProgram !== TOKEN_PROGRAM)
+  )
+    throw new AppError(409, "Vault v1 supports classic SPL tokens only.");
+  const mint = await solanaRpc("getAccountInfo", [
+    asset.mint,
+    { encoding: "base64", commitment: "confirmed" },
+  ]);
+  if (mint?.value?.owner !== TOKEN_PROGRAM)
+    throw new AppError(
+      409,
+      "This token is not supported by the classic SPL strategy vault.",
+    );
+  const vault = await deriveVaultAddress({
+    programAddress,
+    owner: wallet,
+    id: strategy.id,
+  });
+  const baseTokenAccount = await deriveTokenAccountAddress({
+    owner: vault.address,
+    mint: USDC_MINT,
+  });
+  const assetTokenAccount = await deriveTokenAccountAddress({
+    owner: vault.address,
+    mint: asset.mint,
+  });
+  return {
+    owner: wallet as string,
+    programAddress,
+    asset,
+    vaultAddress: vault.address,
+    baseTokenAccount,
+    assetTokenAccount,
+  };
+}
+async function vaultDetails(
+  owner: string,
+  strategy: StoredAutomation,
+  db: Pick<PoolClient, "query"> = pool,
+) {
+  const identity = await vaultIdentity(owner, strategy, db);
+  const { programAddress, asset } = identity;
+  const delegateAddress = await executorAddress();
+  const action = strategy.definition.action;
+  const buying =
+    action.type === "buy" ||
+    (action.type === "dca" && action.direction === "buy");
+  const budget = BigInt(
+    action.type === "dca" ? action.budgetAtomic : action.amountAtomic,
+  );
+  const total = strategy.definition.lifetimeBudgetAtomic
+    ? BigInt(strategy.definition.lifetimeBudgetAtomic)
+    : budget * BigInt(strategy.definition.repeat?.maxCycles || 1);
+  const perTrade = BigInt(
+    action.type === "dca" ? action.installmentAtomic : action.amountAtomic,
+  );
+  const policy: InitializeVaultInput = {
+    programAddress,
+    owner: identity.owner,
+    delegate: delegateAddress,
+    id: strategy.id,
+    assetMint: asset.mint!,
+    policyHash: policyHash(strategy),
+    buyBudget: buying ? total : 0n,
+    maxBuyInput: buying ? perTrade : 0n,
+    sellBudget: buying ? MAX_U64 : total,
+    maxSellInput: buying ? MAX_U64 : perTrade,
+    permissions: { buy: buying, sell: true },
+    expiresAt: strategy.definition.expiresAt
+      ? BigInt(Math.floor(Date.parse(strategy.definition.expiresAt) / 1000))
+      : 0n,
+    minBuyRateE9: BigInt(
+      strategy.definition.execution?.minBuyRateAtomic || "0",
+    ),
+    minSellRateE9: BigInt(
+      strategy.definition.execution?.minSellRateAtomic || "0",
+    ),
+  };
+  return { ...identity, delegateAddress, buying, total, policy };
+}
+export async function requireAutomationAuthority(
+  owner: string,
+  strategy: StoredAutomation,
+  db: Pick<PoolClient, "query"> = pool,
+) {
+  if (process.env.AUTOMATION_ENABLED !== "true")
+    throw new AppError(
+      503,
+      "Live automation is not enabled by the operator. Demo strategies remain available.",
+    );
+  await assertAutomationNetwork();
+  const details = await vaultDetails(owner, strategy, db);
+  requireAllowedAutomationOwner(details.owner);
+  const account = await solanaRpc("getAccountInfo", [
+    details.vaultAddress,
+    { encoding: "base64", commitment: "confirmed" },
+  ]);
+  if (!account?.value)
+    throw new AppError(
+      409,
+      "Authorise and fund this strategy's vault before arming it.",
+    );
+  if (
+    account.value.owner !== details.programAddress ||
+    account.value.executable ||
+    account.value.data?.[1] !== "base64"
+  )
+    throw new AppError(
+      409,
+      "The vault account does not belong to the configured vault program.",
+    );
+  const policy = decodeVaultPolicy(
+    Buffer.from(account.value.data[0], "base64"),
+  );
+  if (
+    policy.owner !== details.owner ||
+    policy.delegate !== details.delegateAddress ||
+    policy.id !== strategy.id ||
+    policy.assetMint !== details.asset.mint ||
+    policy.policyHash !== details.policy.policyHash ||
+    policy.baseTokenAccount !== details.baseTokenAccount ||
+    policy.assetTokenAccount !== details.assetTokenAccount ||
+    policy.buyBudget !== details.policy.buyBudget ||
+    policy.sellBudget !== details.policy.sellBudget ||
+    policy.maxBuyInput !== details.policy.maxBuyInput ||
+    policy.maxSellInput !== details.policy.maxSellInput ||
+    policy.expiresAt !== details.policy.expiresAt ||
+    policy.permissions.buy !== details.policy.permissions.buy ||
+    policy.permissions.sell !== details.policy.permissions.sell ||
+    policy.minBuyRateE9 !== details.policy.minBuyRateE9 ||
+    policy.minSellRateE9 !== details.policy.minSellRateE9
+  )
+    throw new AppError(
+      409,
+      "The on-chain permission does not match this strategy. Create and authorise a new strategy.",
+    );
+  if (
+    policy.revoked ||
+    policy.frozen ||
+    (policy.expiresAt !== 0n &&
+      policy.expiresAt <= BigInt(Math.floor(Date.now() / 1000)))
+  )
+    throw new AppError(
+      409,
+      "This vault's execution permission is revoked, frozen, or past its selected end date.",
+    );
+  return { ...details, onChainPolicy: policy };
+}
+const setupSchema = z.discriminatedUnion("type", [
+  z
+    .object({
+      type: z.literal("prepare"),
+      id: z.string().uuid(),
+      operation: z
+        .enum(["initialize", "revoke", "withdraw_usdc", "withdraw_token"])
+        .default("initialize"),
+      amountAtomic: z
+        .string()
+        .regex(/^[1-9]\d{0,19}$/)
+        .optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("submit"),
+      id: z.string().uuid(),
+      requestId: z.string().uuid().optional(),
+      signedTransaction: z.string().max(1800).min(100),
+    })
+    .strict(),
+]);
+export async function vaultCommand(owner: string, input: unknown) {
+  const command = setupSchema.parse(input);
+  if (command.type === "submit") {
+    const submitted = await transaction(async (db) => {
+      const row = await db.query(
+        `SELECT * FROM ${table("automation_vault_requests")} WHERE account_id=$1 AND strategy_id=$2 ${command.requestId ? "AND id=$3" : ""} ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
+        command.requestId
+          ? [owner, command.id, command.requestId]
+          : [owner, command.id],
+      );
+      if (!row.rowCount)
+        throw new AppError(
+          404,
+          "The vault approval request was not found. Prepare it again.",
+        );
+      const request = row.rows[0],
+        payload = request.payload;
+      const signature = verifySignedSwap(
+        payload.transactionBase64,
+        command.signedTransaction,
+        payload.owner,
+        payload.messageHash,
+      );
+      if (request.status !== "ready") {
+        if (request.execution?.signature !== signature)
+          throw new AppError(409, "This approval has already been submitted.");
+        return {
+          id: request.id,
+          signature,
+          vaultAddress: payload.vaultAddress,
+        };
+      }
+      if (Date.now() > payload.expiresAt)
+        throw new AppError(
+          409,
+          "This approval transaction expired. Prepare a fresh approval.",
+        );
+      await db.query(
+        `UPDATE ${table("automation_vault_requests")} SET status='submitted',execution=$2,updated_at=now() WHERE id=$1`,
+        [
+          request.id,
+          JSON.stringify({
+            signature,
+            signedTransaction: command.signedTransaction,
+            lastValidBlockHeight: payload.lastValidBlockHeight,
+            sends: 0,
+          }),
+        ],
+      );
+      return { id: request.id, signature, vaultAddress: payload.vaultAddress };
+    });
+    await dispatchVaultRequests(1, submitted.id);
+    return {
+      status: "submitted",
+      signature: submitted.signature,
+      vaultAddress: submitted.vaultAddress,
+    };
+  }
+  return lockedState(owner, async (_state, db) => {
+    const rows = await db.query(
+      `SELECT * FROM ${table("automation_strategies")} WHERE id=$1 AND account_id=$2 FOR UPDATE`,
+      [command.id, owner],
+    );
+    if (!rows.rowCount) throw new AppError(404, "Strategy not found.");
+    const row = rows.rows[0];
+    const strategy: StoredAutomation = {
+      id: row.id,
+      definition: row.definition,
+      runtime: row.runtime,
+      executionMode: row.execution_mode,
+      revision: row.revision,
+      createdAt: String(row.created_at),
+    };
+    if (strategy.executionMode !== "wallet")
+      throw new AppError(409, "Demo strategies do not need a funded vault.");
+    await assertAutomationNetwork();
+    const identity = await vaultIdentity(owner, strategy, db);
+    const details =
+      command.operation === "initialize"
+        ? await vaultDetails(owner, strategy, db)
+        : null;
+    const deployed = await solanaRpc("getAccountInfo", [
+      identity.programAddress,
+      { encoding: "base64", commitment: "confirmed" },
+    ]);
+    if (!deployed?.value?.executable)
+      throw new AppError(
+        503,
+        "The configured vault program is not deployed on Solana mainnet.",
+      );
+    const instructions: Instruction[] = [];
+    if (command.operation === "initialize") {
+      if (!details)
+        throw new AppError(503, "Executor configuration is unavailable.");
+      requireAllowedAutomationOwner(details.owner);
+      if (strategy.runtime.status !== "draft")
+        throw new AppError(
+          409,
+          "Only a draft can receive its initial vault permission.",
+        );
+      const existing = await solanaRpc("getAccountInfo", [
+        details.vaultAddress,
+        { encoding: "base64", commitment: "confirmed" },
+      ]);
+      const existingAccount = existing?.value;
+      // Anyone can send lamports to a published PDA. A system-owned empty
+      // account is uninitialised, and the on-chain initializer recovers it.
+      const emptySystemAccount =
+        existingAccount?.owner === "11111111111111111111111111111111" &&
+        existingAccount.executable === false &&
+        existingAccount.data?.[1] === "base64" &&
+        typeof existingAccount.data[0] === "string" &&
+        Buffer.from(existingAccount.data[0], "base64").length === 0;
+      if (existingAccount && !emptySystemAccount)
+        throw new AppError(
+          409,
+          "This vault is already initialised. Check its permission and arm the strategy; no second deposit was requested.",
+        );
+      instructions.push(await buildInitializeInstruction(details.policy));
+      instructions.push(
+        createTokenAccount(
+          details.owner,
+          details.vaultAddress,
+          USDC_MINT,
+          details.baseTokenAccount,
+        ),
+        createTokenAccount(
+          details.owner,
+          details.vaultAddress,
+          details.asset.mint!,
+          details.assetTokenAccount,
+        ),
+      );
+      const inputMint = details.buying ? USDC_MINT : details.asset.mint!;
+      const source = await deriveTokenAccountAddress({
+        owner: details.owner,
+        mint: inputMint,
+      });
+      instructions.push(
+        transferChecked(
+          source,
+          inputMint,
+          details.buying ? details.baseTokenAccount : details.assetTokenAccount,
+          details.owner,
+          details.total,
+          details.buying ? 6 : details.asset.decimals,
+        ),
+      );
+    } else {
+      // Revocation and withdrawal remain possible even if the executor has been disabled.
+      instructions.push(
+        buildRevokeInstruction({
+          programAddress: identity.programAddress,
+          owner: identity.owner,
+          vault: identity.vaultAddress,
+        }),
+      );
+      if (command.operation !== "revoke") {
+        if (!command.amountAtomic || BigInt(command.amountAtomic) > MAX_U64)
+          throw new AppError(400, "Enter a valid atomic withdrawal amount.");
+        const direction =
+          command.operation === "withdraw_usdc" ? "buy" : "sell";
+        const mint = direction === "buy" ? USDC_MINT : identity.asset.mint!;
+        const destination = await deriveTokenAccountAddress({
+          owner: identity.owner,
+          mint,
+        });
+        instructions.push(
+          createTokenAccount(identity.owner, identity.owner, mint, destination),
+        );
+        instructions.push(
+          await buildWithdrawInstruction({
+            programAddress: identity.programAddress,
+            owner: identity.owner,
+            vault: identity.vaultAddress,
+            assetMint: identity.asset.mint!,
+            direction,
+            amount: BigInt(command.amountAtomic),
+          }),
+        );
+      }
+    }
+    const built = await unsignedVaultTransaction(identity.owner, instructions);
+    const decoded = decodeSwapTransaction(
+      built.transactionBase64,
+      identity.owner,
+    );
+    const requestId = randomUUID();
+    const summary = {
+      operation: command.operation,
+      asset: identity.asset.symbol,
+      inputAmountAtomic:
+        details?.total.toString() || command.amountAtomic || "0",
+      inputDecimals:
+        details?.buying || command.operation === "withdraw_usdc"
+          ? 6
+          : identity.asset.decimals,
+      inputSymbol:
+        details?.buying || command.operation === "withdraw_usdc"
+          ? "USDC"
+          : identity.asset.symbol,
+      noExpiry: !strategy.definition.expiresAt,
+      expiresAt: strategy.definition.expiresAt || null,
+      permitsExit: details?.buying || false,
+      slippageBps: strategy.definition.execution?.slippageBps ?? 50,
+    };
+    await db.query(
+      `INSERT INTO ${table("automation_vault_requests")}(id,strategy_id,account_id,payload) VALUES($1,$2,$3,$4)`,
+      [
+        requestId,
+        strategy.id,
+        owner,
+        JSON.stringify({
+          ...built,
+          transaction: undefined,
+          owner: identity.owner,
+          vaultAddress: identity.vaultAddress,
+          messageHash: decoded.messageHash,
+          expiresAt: Date.now() + 60_000,
+          summary,
+        }),
+      ],
+    );
+    return {
+      requestId,
+      transactionBase64: built.transactionBase64,
+      vaultAddress: identity.vaultAddress,
+      summary,
+    };
+  });
+}
+type Execution = {
+  signature: string;
+  signedTransaction: string;
+  lastValidBlockHeight: number;
+  sends: number;
+  inputMint?: string;
+  outputMint?: string;
+  inputAtomic?: string;
+  minOut?: string;
+  vaultAddress?: string;
+  nonce?: string;
+  validUntilSlot?: number;
+  programAddress?: string;
+};
+async function broadcast(execution: Execution) {
+  const result = await solanaRpc("sendTransaction", [
+    execution.signedTransaction,
+    {
+      encoding: "base64",
+      skipPreflight: false,
+      maxRetries: 0,
+      preflightCommitment: "confirmed",
+    },
+  ]);
+  if (result !== execution.signature)
+    throw new AppError(
+      502,
+      "Solana did not acknowledge the expected transaction signature.",
+    );
+}
+async function chainOutcome(execution: Execution) {
+  const status = await solanaRpc("getSignatureStatuses", [
+    [execution.signature],
+    { searchTransactionHistory: true },
+  ]);
+  const found = status?.value?.[0];
+  if (found && ["confirmed", "finalized"].includes(found.confirmationStatus)) {
+    const chain = await solanaRpc("getTransaction", [
+      execution.signature,
+      {
+        encoding: "base64",
+        commitment: "confirmed",
+        maxSupportedTransactionVersion: 0,
+      },
+    ]);
+    try {
+      if (
+        !chain?.meta ||
+        !Array.isArray(chain.transaction) ||
+        typeof chain.transaction[0] !== "string"
+      )
+        throw new Error();
+      const stored = getTransactionDecoder().decode(
+        Buffer.from(execution.signedTransaction, "base64"),
+      );
+      const message = getCompiledTransactionMessageDecoder().decode(
+        stored.messageBytes,
+      );
+      const payer = String(message.staticAccounts[0]);
+      const expected = decodeSwapTransaction(
+        execution.signedTransaction,
+        payer,
+      );
+      if (
+        verifySignedSwap(
+          execution.signedTransaction,
+          chain.transaction[0],
+          payer,
+          expected.messageHash,
+        ) !== execution.signature
+      )
+        throw new Error();
+      if (chain.meta.err !== null)
+        return {
+          status: "failed" as const,
+          canBroadcast: false,
+          proof: { source: "confirmed-transaction", error: chain.meta.err },
+        };
+      if (found.err) throw new Error();
+      return { status: "confirmed" as const, canBroadcast: false, chain };
+    } catch {
+      return { status: "outcome_unknown" as const, canBroadcast: false };
+    }
+  }
+  const height = await solanaRpc("getBlockHeight", [
+    { commitment: "finalized" },
+  ]);
+  if (!Number.isSafeInteger(height) || height < 0)
+    throw new AppError(502, "Solana's transaction lifetime is unavailable.");
+  if (
+    !found &&
+    height > execution.lastValidBlockHeight &&
+    execution.vaultAddress &&
+    execution.programAddress &&
+    execution.nonce !== undefined &&
+    execution.validUntilSlot !== undefined
+  ) {
+    // An absent signature alone may be a lagging/pruned history result. A
+    // finalized vault snapshot past the program's execution deadline can prove
+    // nonexecution only when the monotonic nonce is still exactly unchanged.
+    const account = await solanaRpc("getAccountInfo", [
+      execution.vaultAddress,
+      {
+        encoding: "base64",
+        commitment: "finalized",
+        minContextSlot: execution.validUntilSlot,
+      },
+    ]);
+    if (
+      account?.context?.slot >= execution.validUntilSlot &&
+      account.value?.owner === execution.programAddress &&
+      account.value.data?.[1] === "base64"
+    ) {
+      const policy = decodeVaultPolicy(
+        Buffer.from(account.value.data[0], "base64"),
+      );
+      if (policy.nextNonce === BigInt(execution.nonce))
+        return {
+          status: "failed" as const,
+          canBroadcast: false,
+          proof: {
+            source: "finalized-vault-nonce",
+            nonce: policy.nextNonce.toString(),
+            slot: account.context.slot,
+            validUntilSlot: execution.validUntilSlot,
+            blockHeight: height,
+            lastValidBlockHeight: execution.lastValidBlockHeight,
+          },
+        };
+    }
+  }
+  let canBroadcast = !found && height <= execution.lastValidBlockHeight;
+  if (canBroadcast && execution.validUntilSlot !== undefined) {
+    const slot = await solanaRpc("getSlot", [{ commitment: "confirmed" }]);
+    canBroadcast =
+      Number.isSafeInteger(slot) && slot <= execution.validUntilSlot;
+  }
+  return { status: "outcome_unknown" as const, canBroadcast };
+}
+
+type DispatchTable = "automation_vault_requests" | "automation_intents";
+async function admitBroadcast(
+  name: DispatchTable,
+  id: string,
+  lease: string,
+  execution: Execution,
+): Promise<boolean> {
+  if (execution.sends >= 12) return false;
+  const next = { ...execution, sends: execution.sends + 1 };
+  const updated = await pool.query(
+    `UPDATE ${table(name)} SET execution=$3,updated_at=now() WHERE id=$1 AND lease_token=$2 AND lease_until>now() AND status IN ('submitted','outcome_unknown')`,
+    [id, lease, JSON.stringify(next)],
+  );
+  if (!updated.rowCount) return false;
+  execution.sends = next.sends;
+  return true;
+}
+async function dispatchVaultRequests(limit = 2, requestId?: string) {
+  for (let i = 0; i < limit; i++) {
+    const claimed = await transaction(async (db) => {
+      const result = await db.query(
+        `SELECT * FROM ${table("automation_vault_requests")} WHERE status IN ('submitted','outcome_unknown') AND next_attempt_at<=now() AND (lease_until IS NULL OR lease_until<now()) ${requestId ? "AND id=$1" : ""} ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`,
+        requestId ? [requestId] : [],
+      );
+      if (!result.rowCount) return null;
+      const lease = randomUUID();
+      await db.query(
+        `UPDATE ${table("automation_vault_requests")} SET lease_token=$2,lease_until=now()+interval '120 seconds' WHERE id=$1`,
+        [result.rows[0].id, lease],
+      );
+      return { ...result.rows[0], lease_token: lease };
+    });
+    if (!claimed) break;
+    const execution = claimed.execution as Execution;
+    let status: string = "outcome_unknown";
+    try {
+      await assertAutomationNetwork();
+      const outcome = await chainOutcome(execution);
+      status = outcome.status;
+      if (
+        outcome.canBroadcast &&
+        (await admitBroadcast(
+          "automation_vault_requests",
+          claimed.id,
+          claimed.lease_token,
+          execution,
+        ))
+      )
+        await broadcast(execution);
+    } catch {
+      /* Transport uncertainty retains the original signed outbox. */
+    }
+    await transaction(async (db) => {
+      const strategy = await db.query(
+        `SELECT runtime FROM ${table("automation_strategies")} WHERE id=$1 AND account_id=$2 FOR UPDATE`,
+        [claimed.strategy_id, claimed.account_id],
+      );
+      const updated = await db.query(
+        `UPDATE ${table("automation_vault_requests")} SET status=$2,execution=$3,lease_token=NULL,lease_until=NULL,next_attempt_at=now()+interval '15 seconds',updated_at=now() WHERE id=$1 AND lease_token=$4 AND status IN ('submitted','outcome_unknown') RETURNING id`,
+        [claimed.id, status, JSON.stringify(execution), claimed.lease_token],
+      );
+      if (!updated.rowCount || !["confirmed", "failed"].includes(status))
+        return;
+      const operation = claimed.payload.summary?.operation || "initialize";
+      if (
+        status === "confirmed" &&
+        operation !== "initialize" &&
+        strategy.rowCount
+      ) {
+        let runtime = controlAutomation(
+          strategy.rows[0].runtime as AutomationRuntime,
+          "stop",
+        );
+        runtime.exitRequested = false;
+        const cancelled = await db.query(
+          `UPDATE ${table("automation_intents")} SET status='cancelled',lease_token=NULL,lease_until=NULL,updated_at=now() WHERE strategy_id=$1 AND status='queued' RETURNING id`,
+          [claimed.strategy_id],
+        );
+        if (cancelled.rows.some((row) => row.id === runtime.pendingIntent?.id))
+          runtime = cancelAutomationIntent(runtime, runtime.pendingIntent!.id);
+        runtime.blockedReason =
+          "Vault execution permission was revoked on-chain. Submitted transactions still reconcile.";
+        await db.query(
+          `UPDATE ${table("automation_strategies")} SET runtime=$2,updated_at=now() WHERE id=$1`,
+          [claimed.strategy_id, JSON.stringify(runtime)],
+        );
+      }
+      await db.query(
+        `INSERT INTO ${table("automation_events")}(account_id,strategy_id,type,message) VALUES($1,$2,$3,$4)`,
+        [
+          claimed.account_id,
+          claimed.strategy_id,
+          `vault_${operation}_${status}`,
+          status === "confirmed"
+            ? operation === "initialize"
+              ? "Vault permission and funding confirmed on-chain. The strategy can now be armed."
+              : "Owner vault operation confirmed. Execution permission is revoked and unsubmitted trades were cancelled."
+            : "The owner-signed vault operation failed on-chain. Its funding or withdrawal did not complete.",
+        ],
+      );
+    });
+  }
+}
+const routeSchema = z.object({
+  inputMint: z.string(),
+  outputMint: z.string(),
+  inAmount: z.string().regex(/^\d+$/),
+  outAmount: z.string().regex(/^\d+$/),
+  otherAmountThreshold: z.string().regex(/^\d+$/),
+  swapMode: z.literal("ExactIn"),
+  priceImpactPct: z.union([z.string().max(80), z.number()]),
+  swapInstruction: z.object({
+    programId: z.string(),
+    accounts: z
+      .array(
+        z.object({
+          pubkey: z.string(),
+          isSigner: z.boolean(),
+          isWritable: z.boolean(),
+        }),
+      )
+      .max(96),
+    data: z.string().max(6000),
+  }),
+  addressesByLookupTableAddress: z
+    .record(z.string(), z.array(z.string()))
+    .nullable()
+    .optional(),
+});
+async function prepareExecution(
+  owner: string,
+  strategy: StoredAutomation,
+  intent: AutomationIntent,
+  state: AppState,
+  db: PoolClient,
+): Promise<Execution> {
+  if (state.market.mode !== "live" || state.market.error)
+    throw new AppError(
+      409,
+      "Live execution is waiting for available market observations.",
+    );
+  for (const assetId of [intent.assetId, "usd-coin"]) {
+    const observation = state.prices[assetId];
+    if (
+      observation?.source !== "coingecko" ||
+      evaluateCondition(
+        { signalId: assetId, operator: "gte", threshold: "1" },
+        observation,
+        Date.now(),
+        observationMaxAgeSeconds(),
+      ).outcome === "unknown"
+    )
+      throw new AppError(
+        409,
+        "Live execution is waiting for fresh trade-token and USDC observations.",
+      );
+  }
+  const authority = await requireAutomationAuthority(owner, strategy, db);
+  const executor = await executorKeypair();
+  if (executor.address !== authority.delegateAddress)
+    throw new AppError(
+      503,
+      "The configured signing key does not match the authorised delegated executor.",
+    );
+  const inputMint = intent.kind === "buy" ? USDC_MINT : authority.asset.mint!;
+  const outputMint = intent.kind === "buy" ? authority.asset.mint! : USDC_MINT;
+  const slippageBps = strategy.definition.execution?.slippageBps ?? 50;
+  const url = new URL("https://api.jup.ag/swap/v2/build");
+  url.search = new URLSearchParams({
+    inputMint,
+    outputMint,
+    amount: intent.inputAtomic,
+    taker: authority.vaultAddress,
+    payer: authority.delegateAddress,
+    wrapAndUnwrapSol: "false",
+    destinationTokenAccount:
+      intent.kind === "buy"
+        ? authority.assetTokenAccount
+        : authority.baseTokenAccount,
+    slippageBps: String(slippageBps),
+    maxAccounts: "48",
+    maxBytes: "900",
+    transactionVersion: "0",
+  }).toString();
+  const response = await fetch(url, {
+    headers: process.env.JUPITER_API_KEY
+      ? { "x-api-key": process.env.JUPITER_API_KEY }
+      : {},
+    signal: AbortSignal.timeout(12000),
+    redirect: "error",
+    cache: "no-store",
+  });
+  if (!response.ok)
+    throw new AppError(
+      502,
+      "A swap route is temporarily unavailable. The strategy will retry automatically.",
+    );
+  const route = routeSchema.parse(await response.json());
+  if (
+    route.inputMint !== inputMint ||
+    route.outputMint !== outputMint ||
+    route.inAmount !== intent.inputAtomic ||
+    BigInt(route.outAmount) <= 0n ||
+    BigInt(route.otherAmountThreshold) <= 0n ||
+    BigInt(route.otherAmountThreshold) > BigInt(route.outAmount) ||
+    BigInt(route.otherAmountThreshold) <
+      (BigInt(route.outAmount) * BigInt(10000 - slippageBps)) / 10000n ||
+    route.swapInstruction.programId !== JUPITER_PROGRAM
+  )
+    throw new AppError(
+      409,
+      "The route does not match the authorised input and slippage limits.",
+    );
+  if (
+    !new Decimal(route.priceImpactPct).isFinite() ||
+    new Decimal(route.priceImpactPct).abs().gt("0.01")
+  )
+    throw new AppError(409, "The route exceeds the 1% price-impact limit.");
+  const slot = await solanaRpc("getSlot", [{ commitment: "confirmed" }]);
+  if (!Number.isSafeInteger(slot))
+    throw new AppError(502, "Solana did not return a valid execution slot.");
+  const ix = buildTradeInstruction({
+    programAddress: authority.programAddress,
+    delegate: executor.address,
+    vault: authority.vaultAddress,
+    baseTokenAccount: authority.baseTokenAccount,
+    assetTokenAccount: authority.assetTokenAccount,
+    direction: intent.kind,
+    amount: BigInt(intent.inputAtomic),
+    minOut: BigInt(route.otherAmountThreshold),
+    nonce: authority.onChainPolicy.nextNonce,
+    validUntilSlot: BigInt(slot + 100),
+    route: route.swapInstruction,
+  });
+  const units = Buffer.alloc(5);
+  units[0] = 2;
+  units.writeUInt32LE(1_400_000, 1);
+  const built = await unsignedVaultTransaction(
+    executor.address,
+    [
+      {
+        programAddress: address("ComputeBudget111111111111111111111111111111"),
+        data: units,
+      },
+      ix,
+    ],
+    route.addressesByLookupTableAddress || {},
+  );
+  const signed = signExecutorTransaction(built.transaction, executor);
+  const decoded = decodeSwapTransaction(
+    signed.signedTransaction,
+    executor.address,
+  );
+  const fee = await solanaRpc("getFeeForMessage", [
+    decoded.messageBytes.toString("base64"),
+    { commitment: "confirmed" },
+  ]);
+  if (
+    !Number.isSafeInteger(fee?.value) ||
+    fee.value < 0 ||
+    fee.value > (strategy.definition.execution?.maxFeeLamports ?? 1_000_000)
+  )
+    throw new AppError(
+      409,
+      "The network fee exceeds this strategy's authorised limit.",
+    );
+  const simulation = await solanaRpc("simulateTransaction", [
+    signed.signedTransaction,
+    { encoding: "base64", sigVerify: true, commitment: "confirmed" },
+  ]);
+  if (!simulation?.value || simulation.value.err)
+    throw new AppError(
+      409,
+      "The vault rejected this swap during simulation. Check funds, permissions, and route availability.",
+    );
+  return {
+    ...signed,
+    lastValidBlockHeight: built.lastValidBlockHeight,
+    sends: 0,
+    inputMint,
+    outputMint,
+    inputAtomic: intent.inputAtomic,
+    minOut: route.otherAmountThreshold,
+    vaultAddress: authority.vaultAddress,
+    nonce: authority.onChainPolicy.nextNonce.toString(),
+    validUntilSlot: slot + 100,
+    programAddress: authority.programAddress,
+  };
+}
+function settledAmounts(
+  chain: { meta?: Record<string, unknown> },
+  execution: Execution,
+) {
+  const meta = chain.meta;
+  function total(rows: unknown, mint: string) {
+    if (!Array.isArray(rows)) throw new Error("Missing chain balance evidence");
+    let value = 0n;
+    for (const row of rows)
+      if (row?.owner === execution.vaultAddress && row?.mint === mint) {
+        if (
+          typeof row.uiTokenAmount?.amount !== "string" ||
+          !/^\d{1,20}$/.test(row.uiTokenAmount.amount)
+        )
+          throw new Error("Invalid chain balance evidence");
+        value += BigInt(row.uiTokenAmount.amount);
+      }
+    return value;
+  }
+  const spent =
+    total(meta?.preTokenBalances, execution.inputMint!) -
+    total(meta?.postTokenBalances, execution.inputMint!);
+  const received =
+    total(meta?.postTokenBalances, execution.outputMint!) -
+    total(meta?.preTokenBalances, execution.outputMint!);
+  if (
+    spent !== BigInt(execution.inputAtomic!) ||
+    received < BigInt(execution.minOut!)
+  )
+    throw new Error("Chain settlement differs from the authorised intent");
+  return {
+    spentAtomic: spent.toString(),
+    receivedAtomic: received.toString(),
+    signature: execution.signature,
+    simulated: false,
+  };
+}
+export async function processAutomationExecutions(limit = 2) {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100)
+    throw new Error("Invalid automation execution batch.");
+  await dispatchVaultRequests(limit);
+  for (let index = 0; index < limit; index++) {
+    const claimed = await transaction(async (db) => {
+      const rows = await db.query(
+        `SELECT i.* FROM ${table("automation_intents")} i JOIN ${table("automation_strategies")} s ON s.id=i.strategy_id WHERE s.execution_mode='wallet' AND i.status IN ('queued','submitted','outcome_unknown') AND i.next_attempt_at<=now() AND (i.lease_until IS NULL OR i.lease_until<now()) ORDER BY i.created_at LIMIT 1 FOR UPDATE OF i SKIP LOCKED`,
+      );
+      if (!rows.rowCount) return null;
+      const lease = randomUUID();
+      await db.query(
+        `UPDATE ${table("automation_intents")} SET lease_token=$2,lease_until=now()+interval '120 seconds' WHERE id=$1`,
+        [rows.rows[0].id, lease],
+      );
+      return { ...rows.rows[0], lease_token: lease };
+    });
+    if (!claimed) break;
+    let execution = claimed.execution as Execution | null;
+    try {
+      if (!execution) {
+        execution = await lockedState(claimed.account_id, async (state, db) => {
+          const rows = await db.query(
+            `SELECT * FROM ${table("automation_strategies")} WHERE id=$1 AND account_id=$2 FOR UPDATE`,
+            [claimed.strategy_id, claimed.account_id],
+          );
+          const row = rows.rows[0];
+          const strategy: StoredAutomation = {
+            id: row.id,
+            definition: row.definition,
+            runtime: row.runtime,
+            executionMode: row.execution_mode,
+            revision: row.revision,
+            createdAt: String(row.created_at),
+          };
+          const current = await db.query(
+            `SELECT status,signed_attempts FROM ${table("automation_intents")} WHERE id=$1 AND lease_token=$2 AND lease_until>now() FOR UPDATE`,
+            [claimed.id, claimed.lease_token],
+          );
+          if (
+            current.rows[0]?.status !== "queued" ||
+            strategy.runtime.pendingIntent?.id !== claimed.id
+          )
+            return null;
+          if (current.rows[0].signed_attempts >= 3)
+            throw new AppError(
+              409,
+              "This intent reached its three-attempt execution limit. Review the strategy before resuming.",
+            );
+          const context = await contextFor(state, Date.now(), db, strategy);
+          const transition = transitionAutomation(
+            strategy.definition,
+            strategy.runtime,
+            context,
+          );
+          const pending = claimed.payload as AutomationIntent;
+          if (
+            pending.reason !== "exit" &&
+            (["stopped", "paused", "completed"].includes(
+              transition.runtime.status,
+            ) ||
+              transition.runtime.exitRequested)
+          ) {
+            await db.query(
+              `UPDATE ${table("automation_intents")} SET status='cancelled',lease_token=NULL,lease_until=NULL,updated_at=now() WHERE id=$1 AND lease_token=$2 AND status='queued'`,
+              [claimed.id, claimed.lease_token],
+            );
+            const runtime = cancelAutomationIntent(
+              transition.runtime,
+              claimed.id,
+            );
+            await db.query(
+              `UPDATE ${table("automation_strategies")} SET runtime=$2,updated_at=now() WHERE id=$1`,
+              [strategy.id, JSON.stringify(runtime)],
+            );
+            return null;
+          }
+          const unknownControls = unknownAutomationControls(
+            strategy.definition,
+            context,
+            transition.runtime,
+          );
+          if (
+            pending.reason !== "exit" &&
+            (unknownControls.length > 0 ||
+              (strategy.definition.runWhile &&
+                evaluateAutomationPredicate(
+                  strategy.definition.runWhile,
+                  context,
+                ) !== "true"))
+          ) {
+            transition.runtime.blockedReason = unknownControls.length
+              ? `Waiting for fresh ${unknownControls.join("/")} condition data before trading`
+              : "Waiting for fresh installment conditions before execution";
+            await db.query(
+              `UPDATE ${table("automation_strategies")} SET runtime=$2,updated_at=now() WHERE id=$1`,
+              [strategy.id, JSON.stringify(transition.runtime)],
+            );
+            await db.query(
+              `UPDATE ${table("automation_intents")} SET lease_token=NULL,lease_until=NULL,next_attempt_at=now()+interval '15 seconds' WHERE id=$1 AND lease_token=$2`,
+              [claimed.id, claimed.lease_token],
+            );
+            return null;
+          }
+          const value = await prepareExecution(
+            claimed.account_id,
+            { ...strategy, runtime: transition.runtime },
+            pending,
+            state,
+            db,
+          );
+          const saved = await db.query(
+            `UPDATE ${table("automation_intents")} SET status='submitted',execution=$3,signed_attempts=signed_attempts+1,updated_at=now() WHERE id=$1 AND lease_token=$2 AND lease_until>now() AND status='queued' AND signed_attempts<3 RETURNING id`,
+            [claimed.id, claimed.lease_token, JSON.stringify(value)],
+          );
+          if (!saved.rowCount) return null;
+          await db.query(
+            `INSERT INTO ${table("automation_execution_attempts")}(intent_id,signature,event_type,execution) VALUES($1,$2,'signed',$3) ON CONFLICT DO NOTHING`,
+            [claimed.id, value.signature, JSON.stringify(value)],
+          );
+          await db.query(
+            `UPDATE ${table("automation_strategies")} SET runtime=$2,updated_at=now() WHERE id=$1`,
+            [strategy.id, JSON.stringify(transition.runtime)],
+          );
+          return value;
+        });
+        if (!execution) {
+          await pool.query(
+            `UPDATE ${table("automation_intents")} SET lease_token=NULL,lease_until=NULL WHERE id=$1 AND lease_token=$2`,
+            [claimed.id, claimed.lease_token],
+          );
+          continue;
+        }
+      }
+      await assertAutomationNetwork();
+      const outcome = await chainOutcome(execution);
+      if (outcome.status === "outcome_unknown") {
+        if (
+          outcome.canBroadcast &&
+          (await admitBroadcast(
+            "automation_intents",
+            claimed.id,
+            claimed.lease_token,
+            execution,
+          ))
+        )
+          await broadcast(execution);
+        await pool.query(
+          `UPDATE ${table("automation_intents")} SET status='outcome_unknown',execution=$2,lease_token=NULL,lease_until=NULL,next_attempt_at=now()+interval '15 seconds',updated_at=now() WHERE id=$1 AND lease_token=$3 AND status IN ('submitted','outcome_unknown')`,
+          [claimed.id, JSON.stringify(execution), claimed.lease_token],
+        );
+      } else {
+        const result =
+          outcome.status === "confirmed"
+            ? settledAmounts(outcome.chain, execution)
+            : null;
+        await lockedState(claimed.account_id, async (_state, db) => {
+          const rows = await db.query(
+            `SELECT runtime FROM ${table("automation_strategies")} WHERE id=$1 AND account_id=$2 FOR UPDATE`,
+            [claimed.strategy_id, claimed.account_id],
+          );
+          const current = await db.query(
+            `SELECT execution,signed_attempts FROM ${table("automation_intents")} WHERE id=$1 AND lease_token=$2 AND status IN ('submitted','outcome_unknown') FOR UPDATE`,
+            [claimed.id, claimed.lease_token],
+          );
+          if (
+            !current.rowCount ||
+            current.rows[0].execution?.signature !== execution!.signature
+          )
+            return;
+          await db.query(
+            `INSERT INTO ${table("automation_execution_attempts")}(intent_id,signature,event_type,execution,evidence) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,
+            [
+              claimed.id,
+              execution!.signature,
+              outcome.status,
+              JSON.stringify(execution),
+              JSON.stringify(
+                outcome.status === "failed" ? outcome.proof : result,
+              ),
+            ],
+          );
+          const previous = rows.rows[0].runtime as AutomationRuntime;
+          const canRetry =
+            outcome.status === "failed" &&
+            current.rows[0].signed_attempts < 3 &&
+            previous.pendingIntent?.id === claimed.id &&
+            (previous.status === "running" ||
+              previous.status === "armed" ||
+              (claimed.payload.reason === "exit" &&
+                previous.exitRequested &&
+                previous.pauseOrigin !== "manual"));
+          if (canRetry) {
+            previous.blockedReason =
+              "The original attempt conclusively did not execute. Retrying automatically with a fresh route.";
+            const delay =
+              30 * 2 ** Math.max(0, current.rows[0].signed_attempts - 1);
+            await db.query(
+              `UPDATE ${table("automation_intents")} SET status='queued',execution=NULL,lease_token=NULL,lease_until=NULL,next_attempt_at=now()+make_interval(secs => $3::int),updated_at=now() WHERE id=$1 AND lease_token=$2`,
+              [claimed.id, claimed.lease_token, delay],
+            );
+            await db.query(
+              `UPDATE ${table("automation_strategies")} SET runtime=$2,updated_at=now() WHERE id=$1`,
+              [claimed.strategy_id, JSON.stringify(previous)],
+            );
+            await db.query(
+              `INSERT INTO ${table("automation_events")}(account_id,strategy_id,type,message) VALUES($1,$2,'retry',$3)`,
+              [
+                claimed.account_id,
+                claimed.strategy_id,
+                `Attempt ${current.rows[0].signed_attempts} conclusively did not execute. A fresh route will be retried after ${delay} seconds, within the original permission.`,
+              ],
+            );
+            return;
+          }
+          const runtime = settleAutomationIntent(
+            rows.rows[0].runtime as AutomationRuntime,
+            claimed.id,
+            result ? { status: "confirmed", ...result } : { status: "failed" },
+          );
+          await db.query(
+            `UPDATE ${table("automation_strategies")} SET runtime=$2,updated_at=now() WHERE id=$1`,
+            [claimed.strategy_id, JSON.stringify(runtime)],
+          );
+          await db.query(
+            `UPDATE ${table("automation_intents")} SET status=$2,result=$3,lease_token=NULL,lease_until=NULL,updated_at=now() WHERE id=$1 AND lease_token=$4`,
+            [
+              claimed.id,
+              outcome.status,
+              JSON.stringify(result),
+              claimed.lease_token,
+            ],
+          );
+          await db.query(
+            `INSERT INTO ${table("automation_events")}(account_id,strategy_id,type,message) VALUES($1,$2,$3,$4)`,
+            [
+              claimed.account_id,
+              claimed.strategy_id,
+              outcome.status,
+              result
+                ? `Vault ${claimed.payload.kind} confirmed: ${execution!.signature}`
+                : "The original transaction failed or its unchanged finalized vault nonce proved it never executed. Review and resume the strategy.",
+            ],
+          );
+        });
+      }
+    } catch (error) {
+      const message =
+        error instanceof AppError
+          ? error.message
+          : "The executor could not verify this trade. It will retry or reconcile automatically.";
+      await transaction(async (db) => {
+        // Diagnostics must still work when account/catalog hydration caused the
+        // original failure. Keep strategy→intent lock order used by execution.
+        await db.query(
+          `SELECT id FROM ${table("automation_strategies")} WHERE id=$1 AND account_id=$2 FOR UPDATE`,
+          [claimed.strategy_id, claimed.account_id],
+        );
+        const updated = await db.query(
+          `UPDATE ${table("automation_intents")} SET execution=COALESCE($3::jsonb,execution),lease_token=NULL,lease_until=NULL,next_attempt_at=now()+interval '30 seconds',updated_at=now() WHERE id=$1 AND lease_token=$2 AND status IN ('queued','submitted','outcome_unknown') RETURNING id`,
+          [
+            claimed.id,
+            claimed.lease_token,
+            execution ? JSON.stringify(execution) : null,
+          ],
+        );
+        if (updated.rowCount)
+          await db.query(
+            `UPDATE ${table("automation_strategies")} SET runtime=jsonb_set(runtime,'{blockedReason}',to_jsonb($2::text)),updated_at=now() WHERE id=$1`,
+            [claimed.strategy_id, message],
+          );
+      });
+    }
+  }
+}

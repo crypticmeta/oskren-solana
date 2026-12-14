@@ -55,12 +55,17 @@ Purposeful landing entrance/branch emphasis; app hover, selection and disclosure
 
 ## Product truth
 
-Demo uses live market observations with simulated execution in the actual product. Development screenshot fixtures are visibly labeled, never inserted as public fallback. Live is experimental and a funded end-to-end wallet swap remains unverified; every real swap requires explicit approval. Missing/stale data blocks affected evaluation. Signal assets and traded tokens are independent, one-shot actions can complete partially, and Buy uses existing USDC.
+Demo uses live market observations with simulated execution in the actual product. Development screenshot fixtures are visibly labeled, never inserted as public fallback. Live is experimental and a funded end-to-end wallet swap remains unverified. Legacy graph trades require individual approval; persistent Actions strategies use explicitly authorised vault permissions when configured. Missing/stale data blocks affected evaluation. Signal assets and traded tokens are independent, and Buy uses an explicit USDC allocation.
+
+## Persistent Actions extension
+
+Rules begins with Actions: single Buy, single Sell, or optional DCA. Visual graph editing remains one click away and existing graph edit/share links open the graph. Reuse the current native fields, segmented choice and custom-chevron disclosures. Show essential action/amount/start settings first and disclose lifecycle, repetition, expiry and execution bounds. No expiry is the default. New behaviour extends the established palette, type, spacing and modes.
+
+Plans and Activity combine persistent strategies with existing graph records, using one page heading and avoiding contradictory first-use states. Strategy rows show actual mode, allocation, lifetime, next scheduled action, status and blocking reason. Pause, resume, stop, separate position exits, owner authorisation, revocation and withdrawals have distinct labels and review states. No duplicate connect-wallet control.
 
 ## Validation and finish
 
 Check every route plus editor/token/wallet/modals at mobile, intermediate and desktop sizes in both themes. Exercise real interactions and representative failure/empty states. The initial local API503 was resolved by starting the project development PostgreSQL service; final state API returns200. Browser fixtures prove representative layouts only. Run relevant tests, typecheck, build, then Impeccable polish with rendered checks. Report local work separately from deployment.
-
 
 ## Finish review — 10 December 2026
 

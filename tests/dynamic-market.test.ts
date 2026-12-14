@@ -68,7 +68,7 @@ describe("dynamic shared market observations", () => {
       mints[1],
     ]);
     expect(query.mock.calls[1][1]).toEqual(["0499"]);
-    expect(query.mock.calls[0][0]).toContain("expires_at>now()");
+    expect(query.mock.calls[0][0]).not.toContain("expires_at");
   });
   it("batches more than100selectedmints and retains quote observation provenance", async () => {
     const prices = await market.fetchCoinGeckoPrices(mints);

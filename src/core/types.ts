@@ -26,6 +26,12 @@ export interface PriceObservation {
   observedAt: string | null;
   fetchedAt: string;
   source: "replay" | "coingecko";
+  /** Optional provider metrics; absence never implies zero. */
+  metrics?: {
+    market_cap_usd?: string;
+    volume_24h_usd?: string;
+    change_24h_pct?: string;
+  };
 }
 
 export type Prices = Record<string, PriceObservation>;
@@ -227,6 +233,8 @@ export interface WorkerHeartbeat {
 
 export interface AppState {
   ownerId: string;
+  /** Avoid strategy catalog queries for accounts that have never created one. */
+  hasAutomations?: boolean;
   walletAddress?: string;
   walletImport?: {
     id: string;

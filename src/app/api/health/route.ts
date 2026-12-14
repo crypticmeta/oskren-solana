@@ -4,18 +4,20 @@ export const runtime = "nodejs";
 export async function GET() {
   try {
     const result = await pool.query(
-      `SELECT last_seen_at,error FROM ${table("worker_status")} WHERE id=1`,
+      `SELECT last_seen_at,last_evaluated_at,error FROM ${table("worker_status")} WHERE id=1`,
     );
     const workerReady = Boolean(
       result.rowCount &&
       !result.rows[0].error &&
-      Date.now() - result.rows[0].last_seen_at.getTime() < 15000,
+      Date.now() - result.rows[0].last_seen_at.getTime() < 15000 &&
+      result.rows[0].last_evaluated_at &&
+      Date.now() - result.rows[0].last_evaluated_at.getTime() < 180000,
     );
     return json(
       {
         database: "ready",
         worker: workerReady ? "ready" : "unavailable",
-        mode: "paper-and-wallet-approved",
+        mode: "persistent-strategies-and-wallet-approved",
       },
       workerReady ? 200 : 503,
     );
@@ -24,7 +26,7 @@ export async function GET() {
       {
         database: "unavailable",
         worker: "unknown",
-        mode: "paper-and-wallet-approved",
+        mode: "persistent-strategies-and-wallet-approved",
       },
       503,
     );

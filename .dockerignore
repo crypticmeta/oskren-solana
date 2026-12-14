@@ -9,5 +9,7 @@ runtime.env.*
 coverage
 playwright-report
 test-results
+programs/**/target
+**/*-keypair.json
 .impeccable
 docs/design/*.png

@@ -6,9 +6,10 @@ import { ASSETS, createDemoState, isSolanaMint } from "../core";
 import { walletImportIsReading } from "../core/wallet-import";
 import { event, hasUnsettled } from "./commands";
 import { AppError } from "./errors";
+import { requireMutablePaperPortfolio } from "./automation-portfolio-guard";
 import type { PoolClient } from "pg";
 import { pool, table, transaction } from "./db";
-import { lockedState, readState } from "./session";
+import { createInitialState, lockedState, readState } from "./session";
 import { MAINNET_GENESIS, hasUnresolvedTransactions } from "./live-policy";
 import { solanaRpcUrl } from "./config";
 
@@ -17,7 +18,7 @@ import {
   SPL_TOKEN_PROGRAM,
   TOKEN_2022_PROGRAM,
 } from "./token-catalog";
-import type { Asset } from "../core/types";
+import type { AppState, Asset } from "../core/types";
 
 const addressSchema = z
   .string()
@@ -68,25 +69,40 @@ export async function walletChallenge(
   return { challengeText, expiresAt };
 }
 
-export async function verifyWallet(sessionId: string, input: unknown) {
+export async function verifyWallet(
+  accountId: string,
+  input: unknown,
+  credentialId?: string,
+) {
   const { address, signature } = verifySchema.parse(input);
-  const valid = await transaction(async (db) => {
-    const row = await db.query(
-      `SELECT wallet_challenge,state FROM ${table("sessions")} WHERE id=$1 AND expires_at>now() FOR UPDATE`,
-      [sessionId],
+  const result = await transaction(async (db) => {
+    // Serialize first claims of a wallet before taking any workspace locks.
+    await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
+      `wallet-account:${address}`,
+    ]);
+    const owner = await db.query(
+      `SELECT account_id FROM ${table("wallet_accounts")} WHERE wallet_address=$1`,
+      [address],
     );
-    if (!row.rowCount) throw new AppError(401, "Session expired.");
-    const challenge = row.rows[0].wallet_challenge;
+    const existingId = owner.rows[0]?.account_id as string | undefined;
+    const accounts = await db.query(
+      `SELECT id,wallet_challenge,state FROM ${table("sessions")}
+      WHERE id=ANY($1::text[]) ORDER BY id FOR UPDATE`,
+      [[...new Set([accountId, existingId].filter(Boolean))]],
+    );
+    const current = accounts.rows.find((row) => row.id === accountId);
+    if (!current) throw new AppError(401, "Workspace not found.");
+    const challenge = current.wallet_challenge;
     await db.query(
       `UPDATE ${table("sessions")} SET wallet_challenge=NULL WHERE id=$1`,
-      [sessionId],
+      [accountId],
     );
     if (
       !challenge ||
       challenge.address !== address ||
       Date.parse(challenge.expiresAt) <= Date.now()
     )
-      return false;
+      return { invalid: true };
     const bytes = Buffer.from(signature, "base64");
     if (
       bytes.length !== 64 ||
@@ -96,46 +112,123 @@ export async function verifyWallet(sessionId: string, input: unknown) {
         bs58.decode(address),
       )
     )
-      return false;
-    const state = row.rows[0].state;
-    if (hasUnsettled(state) || hasUnresolvedTransactions(state))
-      return "unsettled" as const;
-    state.walletAddress = address;
-    // Reauthentication does not erase a matching simulation copy. The pending
-    // status hides it until a fresh import succeeds, and rejects older imports.
+      return { invalid: true };
+    const conflicts = await db.query(
+      `SELECT wallet_address FROM ${table("wallet_account_conflicts")} WHERE wallet_address=$1`,
+      [address],
+    );
+    if (conflicts.rowCount) return { conflict: true };
+    const credentials = await db.query(
+      `SELECT id FROM ${table("browser_credentials")}
+        WHERE account_id=$1 AND revoked_at IS NULL
+          AND ($2::text IS NULL OR id=$2) FOR UPDATE`,
+      [accountId, credentialId || null],
+    );
+    if (credentials.rows.length !== 1) return { credentialMissing: true };
+    const browserId = credentials.rows[0].id as string;
+    const binding = await db.query(
+      `SELECT wallet_address FROM ${table("wallet_accounts")} WHERE account_id=$1`,
+      [accountId],
+    );
+    let targetId = existingId || accountId;
+    let state: AppState;
     if (
-      state.portfolio?.source !== "wallet" ||
-      state.portfolio.walletAddress !== address
+      !existingId &&
+      binding.rowCount &&
+      binding.rows[0].wallet_address !== address
+    ) {
+      // Switching wallets opens its own durable workspace. Existing strategies,
+      // holdings and reservations stay with the account that owns them.
+      targetId = randomUUID();
+      state = createInitialState(targetId);
+      await db.query(
+        `INSERT INTO ${table("sessions")}(id,token_hash,state,credentials_migrated)
+          VALUES ($1,$2,$3,true)`,
+        [targetId, randomBytes(32).toString("hex"), JSON.stringify(state)],
+      );
+    } else {
+      state = accounts.rows.find((row) => row.id === targetId)!
+        .state as AppState;
+    }
+    if (
+      state.walletAddress !== address &&
+      (hasUnsettled(state) || hasUnresolvedTransactions(state))
     )
-      state.portfolio = null;
-    state.walletImport = {
-      id: randomUUID(),
-      address,
-      status: "pending",
-      phase: "verified",
-    };
+      return { unsettled: true };
+    if (state.walletAddress !== address) {
+      try {
+        await requireMutablePaperPortfolio(targetId, db);
+      } catch (error) {
+        if (error instanceof AppError) return { paperBusy: true };
+        throw error;
+      }
+    }
+    if (!existingId) {
+      await db.query(
+        `INSERT INTO ${table("wallet_accounts")}(wallet_address,account_id) VALUES ($1,$2)`,
+        [address, targetId],
+      );
+    }
+    const alreadyConnected = state.walletAddress === address;
+    state.walletAddress = address;
+    // Reauthentication must never replace an active strategy's balance snapshot
+    // or reset its reservations, history or runtime state.
+    if (!alreadyConnected) {
+      if (
+        state.portfolio?.source !== "wallet" ||
+        state.portfolio.walletAddress !== address
+      )
+        state.portfolio = null;
+      state.walletImport = {
+        id: randomUUID(),
+        address,
+        status: "pending",
+        phase: "verified",
+      };
+    }
     event(
       state,
-      "wallet.verified",
-      "Verified wallet ownership for read-only portfolio import. No spending authority was granted.",
+      existingId ? "wallet.reauthenticated" : "wallet.verified",
+      existingId
+        ? "Restored access to your saved wallet workspace. Existing strategies continue independently of this login."
+        : "Verified wallet ownership for read-only portfolio import. No spending authority was granted.",
     );
     await db.query(
       `UPDATE ${table("sessions")} SET state=$2,updated_at=now() WHERE id=$1`,
-      [sessionId, JSON.stringify(state)],
+      [targetId, JSON.stringify(state)],
     );
-    return true;
+    await db.query(
+      `UPDATE ${table("browser_credentials")} SET account_id=$2 WHERE id=$1`,
+      [browserId, targetId],
+    );
+    return { accountId: targetId };
   });
-  if (valid === "unsettled")
+  if (result.paperBusy)
     throw new AppError(
       409,
-      "Finish or cancel the unsettled plan before changing wallet, then request a new challenge.",
+      "Stop active Demo strategies and exit their acquired positions before replacing this practice portfolio.",
     );
-  if (!valid)
+  if (result.conflict)
+    throw new AppError(
+      409,
+      "This wallet has multiple saved workspaces that need review before recovery. No balances or strategies were merged.",
+    );
+  if (result.unsettled)
+    throw new AppError(
+      409,
+      "Finish or cancel the unfinished plan before replacing its portfolio with a wallet snapshot.",
+    );
+  if (result.credentialMissing)
+    throw new AppError(
+      401,
+      "Browser access was revoked or could not be verified. Refresh and reconnect your wallet.",
+    );
+  if (result.invalid || !result.accountId)
     throw new AppError(
       401,
       "Wallet signature is invalid or the challenge expired. Request a new challenge.",
     );
-  return readState(sessionId);
+  return readState(result.accountId);
 }
 
 export async function solanaRpc(method: string, params: unknown[]) {
@@ -345,7 +438,8 @@ export async function readWalletTokenBalances(
 }
 
 export async function importWallet(sessionId: string) {
-  const operation = await lockedState(sessionId, async (state) => {
+  const operation = await lockedState(sessionId, async (state, db) => {
+    await requireMutablePaperPortfolio(sessionId, db);
     if (!state.walletAddress)
       throw new AppError(
         401,
@@ -384,7 +478,8 @@ export async function importWallet(sessionId: string) {
   try {
     const { balances, unsupported, assets, tokenRestrictions } =
       await readWalletTokenBalances(operation.address);
-    await lockedState(sessionId, async (state) => {
+    await lockedState(sessionId, async (state, db) => {
+      await requireMutablePaperPortfolio(sessionId, db);
       if (
         state.walletAddress !== operation.address ||
         state.walletImport?.id !== operation.id ||
@@ -440,6 +535,7 @@ export async function importWallet(sessionId: string) {
 
 export async function disconnectWallet(sessionId: string) {
   await lockedState(sessionId, async (state, db) => {
+    await requireMutablePaperPortfolio(sessionId, db);
     if (hasUnsettled(state) || hasUnresolvedTransactions(state))
       throw new AppError(
         409,

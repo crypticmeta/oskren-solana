@@ -22,9 +22,10 @@ A public landing page introduces the product; the app contains Portfolio, Rules,
 
 - Preserve existing routes, graph editing, token search, saved-plan editing, activation, monitoring, retries, sharing and wallet flows.
 - Demo uses real CoinGecko observations and simulated execution. Sample holdings and imported wallet snapshots must stay clearly distinguished from real funds.
-- Live is experimental and has not been tested end to end with a funded wallet. Each real swap needs explicit wallet approval. Login does not grant spending authority.
-- Signal assets and trade targets are independent. Actions are one-shot and independent, with partial completion possible.
-- Missing or stale data blocks affected evaluations. A redesign must not imply guaranteed fills, profit, recurring rules or unattended trading.
+- Live is experimental and has not been tested end to end with a funded wallet. Legacy visual graph plans retain per-swap approval. New persistent strategies support owner-authorised vault execution when the program and operator are configured; login never grants trading permission.
+- A new strategy chooses a single Buy, a single Sell, or optional DCA. Conditions control activation, installments, pause/resume, stop and separate position exits. Repetition is explicit and budgeted. Signal assets and trade targets are independent.
+- Accounts, strategies and history persist without scheduled expiry. Browser credentials rotate and can be revoked separately. Execution never depends on an open browser or cookie lifetime.
+- Missing or stale data blocks affected evaluations. Do not imply guaranteed fills or that the new vault has been deployed, audited or tested with real funds.
 - Preserve light/dark themes, mobile navigation, accessibility, reduced motion and clear recovery states.
 - Public deployment and social posts require separate user authorization.
 

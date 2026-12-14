@@ -26,7 +26,7 @@ const { pool, migrate, table } = await import("../src/server/db");
 const { getSession, readState } = await import("../src/server/session");
 const { command } = await import("../src/server/commands");
 const { workerTick } = await import("../src/server/engine");
-const { quoteLive, executeLive, reconcileLive } =
+const { quoteLive, executeLive, reconcileLive, processLiveOutbox } =
   await import("../src/server/live");
 const { decodeSwapTransaction, verifySignedSwap } =
   await import("../src/server/live-transaction");
@@ -47,6 +47,10 @@ let wrongMint = false;
 let highImpact = false;
 let preflightFault: "none" | "missing" | "native" | "unrelated" = "none";
 let orderCounter = 0;
+let blockHeight = 1000;
+let deliveredTransactions: string[] = [];
+let rpcDeliveries: string[] = [];
+let missingProviderOrder = false;
 function transactionBytes(marker: number) {
   const message = getCompiledTransactionMessageEncoder().encode({
     version: 0,
@@ -155,6 +159,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
     });
     beforeEach(() => {
       executeCalls = 0;
+      blockHeight = 1000;
+      deliveredTransactions = [];
+      rpcDeliveries = [];
+      missingProviderOrder = false;
       chainMode = "confirmed";
       sendFailure = false;
       wrongNetwork = false;
@@ -194,7 +202,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
           }
           if (url === "https://api.jup.ag/swap/v2/execute") {
             executeCalls++;
+            deliveredTransactions.push(
+              JSON.parse(String(init?.body)).signedTransaction,
+            );
             if (sendFailure) throw new Error("fixture timeout");
+            if (missingProviderOrder)
+              return Response.json({ status: "Failed", code: -1 });
             return Response.json({ status: "Success" });
           }
           // Every network call is intercepted. These are RPC/provider fixtures, not transactions or observations from mainnet.
@@ -204,6 +217,16 @@ describe.skipIf(!process.env.DATABASE_URL)(
             case "getGenesisHash":
               result = wrongNetwork ? "not-mainnet" : MAINNET_GENESIS;
               break;
+            case "sendTransaction": {
+              rpcDeliveries.push(payload.params[0]);
+              const signed = getTransactionDecoder().decode(
+                Buffer.from(payload.params[0], "base64"),
+              );
+              result = bs58.encode(
+                new Uint8Array(Object.values(signed.signatures)[0]!),
+              );
+              break;
+            }
             case "getAccountInfo": {
               const asset = ASSETS.find(
                 (asset) => asset.mint === payload.params[0],
@@ -294,7 +317,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
               };
               break;
             case "getBlockHeight":
-              result = 1000;
+              result = blockHeight;
               break;
             case "getSignatureStatuses":
               result = {
@@ -479,6 +502,177 @@ describe.skipIf(!process.env.DATABASE_URL)(
         runId: run.runId,
         itemId: run.itemId,
       });
+      expect(state.runs[0].items[0].status).toBe("confirmed");
+    });
+
+    async function dispatchOnly(quoteId: string) {
+      await pool.query(
+        `UPDATE ${table("live_quotes")} SET next_dispatch_at=CASE WHEN id=$1 THEN now() ELSE now()+interval '1 day' END
+         WHERE status IN ('submitted','outcome_unknown')`,
+        [quoteId],
+      );
+    }
+
+    it("recovers a crash after approval commit and settles without another browser request", async () => {
+      const run = await createLiveRun();
+      const quote = await quoteLive(run.sessionId, {
+        runId: run.runId,
+        itemId: run.itemId,
+      });
+      const signed = sign(quote.transactionBase64);
+      chainMode = "unknown";
+      // The next pool-level query is delivery claiming; approval uses a checked-out
+      // transactional client, so its durable commit has already happened.
+      const crash = vi
+        .spyOn(pool, "query")
+        .mockRejectedValueOnce(new Error("process stopped before delivery"));
+      await expect(
+        executeLive(run.sessionId, {
+          quoteId: quote.quoteId,
+          signedTransaction: signed,
+        }),
+      ).rejects.toThrow("process stopped before delivery");
+      crash.mockRestore();
+      expect(executeCalls).toBe(0);
+      const stored = await pool.query(
+        `SELECT status,signed_transaction,transaction_signature FROM ${table("live_quotes")} WHERE id=$1`,
+        [quote.quoteId],
+      );
+      expect(stored.rows[0]).toMatchObject({
+        status: "submitted",
+        signed_transaction: signed,
+      });
+      expect(stored.rows[0].transaction_signature).toBeTruthy();
+      await dispatchOnly(quote.quoteId);
+      expect(await processLiveOutbox(1)).toEqual({ processed: 1 });
+      expect(deliveredTransactions).toEqual([signed]);
+      expect((await readState(run.sessionId)).runs[0].items[0].status).toBe(
+        "outcome_unknown",
+      );
+
+      // The owner never reconnects. A later worker cycle observes the original
+      // signature and debits its reserved input exactly once.
+      chainMode = "confirmed";
+      await dispatchOnly(quote.quoteId);
+      await processLiveOutbox(1);
+      const state = await readState(run.sessionId);
+      expect(state.runs[0].items[0].status).toBe("confirmed");
+      expect(state.portfolio!.balances["jupiter-exchange-solana"]).toBe(
+        "1200000000",
+      );
+      expect(state.portfolio!.reserved["jupiter-exchange-solana"]).toBe("0");
+      expect(executeCalls).toBe(1);
+    });
+
+    it("leases recovery between workers and only rebroadcasts the original signed bytes", async () => {
+      const run = await createLiveRun();
+      const quote = await quoteLive(run.sessionId, {
+        runId: run.runId,
+        itemId: run.itemId,
+      });
+      const signed = sign(quote.transactionBase64);
+      chainMode = "unknown";
+      sendFailure = true;
+      await executeLive(run.sessionId, {
+        quoteId: quote.quoteId,
+        signedTransaction: signed,
+      });
+      await dispatchOnly(quote.quoteId);
+      const outcomes = await Promise.all([
+        processLiveOutbox(1),
+        processLiveOutbox(1),
+      ]);
+      expect(outcomes.reduce((sum, value) => sum + value.processed, 0)).toBe(1);
+      expect(deliveredTransactions).toEqual([signed, signed]);
+      const stored = await pool.query(
+        `SELECT dispatch_attempts,dispatch_lease_token,dispatch_lease_until FROM ${table("live_quotes")} WHERE id=$1`,
+        [quote.quoteId],
+      );
+      expect(stored.rows[0]).toMatchObject({
+        dispatch_attempts: 2,
+        dispatch_lease_token: null,
+        dispatch_lease_until: null,
+      });
+      expect(
+        (await readState(run.sessionId)).portfolio!.reserved[
+          "jupiter-exchange-solana"
+        ],
+      ).toBe("1200000000");
+    });
+
+    it("retains unknown reservations after blockhash expiry and later settles the same signature", async () => {
+      const run = await createLiveRun();
+      const quote = await quoteLive(run.sessionId, {
+        runId: run.runId,
+        itemId: run.itemId,
+      });
+      chainMode = "unknown";
+      sendFailure = true;
+      await executeLive(run.sessionId, {
+        quoteId: quote.quoteId,
+        signedTransaction: sign(quote.transactionBase64),
+      });
+      blockHeight = 1201;
+      await dispatchOnly(quote.quoteId);
+      await processLiveOutbox(1);
+      expect(executeCalls).toBe(1);
+      expect(
+        (await readState(run.sessionId)).portfolio!.reserved[
+          "jupiter-exchange-solana"
+        ],
+      ).toBe("1200000000");
+      await expect(
+        quoteLive(run.sessionId, { runId: run.runId, itemId: run.itemId }),
+      ).rejects.toMatchObject({ status: 409 });
+      chainMode = "confirmed";
+      await dispatchOnly(quote.quoteId);
+      await processLiveOutbox(1);
+      expect((await readState(run.sessionId)).runs[0].items[0].status).toBe(
+        "confirmed",
+      );
+      expect(executeCalls).toBe(1);
+    });
+
+    it("keeps legacy approved transactions reconcilable when their signed payload was not retained", async () => {
+      const run = await createLiveRun();
+      const quote = await quoteLive(run.sessionId, {
+        runId: run.runId,
+        itemId: run.itemId,
+      });
+      chainMode = "unknown";
+      await executeLive(run.sessionId, {
+        quoteId: quote.quoteId,
+        signedTransaction: sign(quote.transactionBase64),
+      });
+      await pool.query(
+        `UPDATE ${table("live_quotes")} SET signed_transaction=NULL WHERE id=$1`,
+        [quote.quoteId],
+      );
+      await dispatchOnly(quote.quoteId);
+      await processLiveOutbox(1);
+      expect(executeCalls).toBe(1);
+      chainMode = "confirmed";
+      await dispatchOnly(quote.quoteId);
+      await processLiveOutbox(1);
+      expect((await readState(run.sessionId)).runs[0].items[0].status).toBe(
+        "confirmed",
+      );
+    });
+
+    it("delivers the exact signed transaction through RPC if Jupiter's cached order expires", async () => {
+      const run = await createLiveRun();
+      const quote = await quoteLive(run.sessionId, {
+        runId: run.runId,
+        itemId: run.itemId,
+      });
+      const signed = sign(quote.transactionBase64);
+      missingProviderOrder = true;
+      const state = await executeLive(run.sessionId, {
+        quoteId: quote.quoteId,
+        signedTransaction: signed,
+      });
+      expect(deliveredTransactions).toEqual([signed]);
+      expect(rpcDeliveries).toEqual([signed]);
       expect(state.runs[0].items[0].status).toBe("confirmed");
     });
 

@@ -1,0 +1,61 @@
+# Persistent automation
+
+The vault program is a separate on-chain deployment from the app and worker. It has not been exercised with a funded Jupiter swap. Owner-authorised live execution stays unavailable until the operator configures the program and private test access. Deployment records distinguish the running app release from on-chain deployment and funded verification.
+
+## Product behaviour
+
+Rules → Actions offers **Buy once**, **Sell once**, or optional **DCA**. Each strategy has its own immutable definition after arming, runtime, execution intents, acquired-position ledger and activity. A draft may be edited until a vault approval has been prepared. Existing visual graph plans remain available under Rules → Visual graph with their original approval model.
+
+Start, trade-while, pause, resume, stop and exit conditions are independent. Conditions support prices, provider-observed 24h volume and market cap, strategy P&L, UTC time windows, AND/OR/NOT, sustained conditions and threshold transitions. The API also supports price-change windows using persisted observations; a window needs real baseline history before it can evaluate. Liquidity predicates are rejected until a liquidity provider is integrated. Missing observations never become zero or satisfy NOT.
+
+Strategy P&L uses that strategy's confirmed purchases, sales and marked remaining acquired holdings. It excludes network fees. Sell-only strategies lack an acquisition cost basis and cannot use this predicate. Market cap and 24h volume are asset-wide CoinGecko measures, not a selected DEX pool's liquidity. Dynamic token metrics remain unavailable when the provider does not supply them.
+
+Unknown pause, stop or applicable exit controls hold new accumulation trades until the data recovers. Exit conditions apply to acquired positions. P&L controls are inapplicable before the first acquisition rather than being assigned a fabricated zero; unavailable market branches still hold any safety condition that could apply. Explicit position exits remain available when accumulation controls are unavailable.
+
+The initial Live pilot uses `AUTOMATION_ALLOWED_OWNER_ADDRESSES`, a server-only comma-separated list of exact canonical Solana owner addresses. Empty or malformed configuration denies new vault permissions and execution. Owner revocation, withdrawal and settlement reconciliation remain available regardless of this pilot restriction.
+
+No end date is required. Optional repetition has explicit cycle/cooldown limits and a lifetime allocation. DCA has installment size, interval, total budget and optional installment count. The scheduler selects the latest due slot after downtime; it does not burst missed purchases. Start conditions latch per cycle. Threshold crossings are observed at the provider polling frequency; a brief crossing between observations can be missed. Stop prevents future submissions and retains holdings; exit is a separate action against the strategy's acquired position. Submitted transactions continue reconciling.
+
+## Accounts and sessions
+
+The existing `sessions.id` is retained as the permanent account/state ID to preserve historical jobs and quote foreign keys. `browser_credentials` owns authentication separately; `wallet_accounts` uniquely binds verified wallet ownership to an account. Reconnecting on another device recovers the same account. Duplicate legacy wallet owners are quarantined for explicit recovery instead of merging balances or reservations.
+
+There is no server-side scheduled account/session expiry. Credentials rotate after 30 days with a short in-flight grace period. Cookies are renewed with the browser-supported persistent lifetime; browser storage clearing, browser-imposed retention limits or explicit revocation can require reauthentication. None of those events expires strategies or stops settlement. `POST /api/session/revoke` signs out one or all devices without revoking vault authority.
+
+Demo holdings are shared with the practice portfolio. Reset/import/disconnect cannot replace them while a Demo strategy is active or retains an acquired position. Live vault holdings are independent of imported wallet snapshots.
+
+## Owner-controlled vault
+
+The program and ABI live in [programs/strategy-vault](../programs/strategy-vault/README.md) and `src/server/vault-protocol.ts`. Each strategy has a unique PDA, a USDC account and one classic SPL-token account. User wallet private keys never enter the backend. The operator holds a separate delegated key, used to pay network fees and request bounded swaps.
+
+Initial authorisation is an owner-signed transaction that creates the immutable policy, creates the vault token accounts, and deposits the full lifetime input allocation. It includes the definition hash, allowed token pair, delegate, cumulative buy/sell limits, per-trade caps, optional end date and optional fixed exchange-rate floors. A buy strategy also permits selling its acquired vault tokens back to USDC. It does not grant access to the owner's other wallet funds. Initialisation requires SOL for network fees and account rent.
+
+The program enforces owner/delegate identities, canonical token destinations, allowed Jupiter route instructions, exact input debit, minimum output credit, cumulative/per-trade caps, optional expiry, nonce replay protection and an execution slot deadline. It rejects unsupported Token-2022 assets and unrelated vault-owned/delegated writable token accounts. Owner withdrawal goes to the owner's canonical token account. Revocation is irreversible for that vault; create a new strategy to grant new authority. Withdrawal and revocation remain owner actions independent of the executor key or enable flag.
+
+External market predicates and percentage slippage are backend-enforced. A policy hash binds the selected definition but does not prove an off-chain observation or enforce percentage slippage against an on-chain oracle. Optional fixed output/input floors provide an on-chain rate boundary. The configured Jupiter program and RPC evidence remain trust dependencies; this is not a claim of an audited strategy vault.
+
+## Execution and recovery
+
+PostgreSQL stores strategies, schedule checkpoints, unique intents, approvals, exact signed transaction bytes and append-only events. Wallet identities are unique across browser sessions. Each strategy has an isolated funded vault; concurrent strategies cannot spend each other's vault allocation.
+
+Workers reserve a durable intent, refresh conditions and observations, read the on-chain policy, request Jupiter `/swap/v2/build`, enforce route/input/slippage limits, construct the vault CPI transaction, check fees and simulate. Signed bytes commit before broadcast. Retries use the same signed transaction. Leases are fenced; a stale worker cannot overwrite newer settlement. A confirmed fill must match the persisted signed transaction and input/output balance changes.
+
+Timeouts and missing RPC history remain unresolved. A definitive failed transaction or finalized nonexecution proof permits bounded fresh-route retries, up to three signed attempts per intent. Exhausting that limit pauses for review/resume. Every signed attempt is retained. Unknown outcomes never permit replacement. Legacy wallet-approved swaps also have durable dispatch and independent reconciliation. Operator disable stops new vault signing; owner on-chain revocation is the authoritative permission stop. Transactions committed before stopping may still settle.
+
+## Run locally
+
+Start the project PostgreSQL service, run `npm run db:migrate`, then run `npm run dev` and `npm run worker` as separate processes. Demo strategies need no vault deployment or executor key. Production uses the existing separately managed worker container and persistent database; it is not a browser timer or web request cron.
+
+Live setup uses these server-only environment variables:
+
+| Variable                            | Purpose                                                     |
+| ----------------------------------- | ----------------------------------------------------------- |
+| `AUTOMATION_ENABLED`                | `true` permits new delegated execution; default is disabled |
+| `AUTOMATION_VAULT_PROGRAM_ID`       | Actual deployed program ID, never a placeholder             |
+| `AUTOMATION_EXECUTOR_ADDRESS`       | Public delegated address, shared with web and worker        |
+| `AUTOMATION_EXECUTOR_KEYPAIR_FILE`  | Protected operator-owned Solana keypair JSON file           |
+| `SOLANA_RPC_URL` / `HELIUS_API_KEY` | Mainnet RPC and settlement evidence                         |
+| `JUPITER_API_KEY`                   | Server-side routing access where required                   |
+| `COINGECKO_API_KEY`                 | Market observations                                         |
+
+The executor needs its own SOL fee balance. Do not substitute a customer's wallet key. The optional `compose.automation.yml` overlay mounts the protected executor file only into the worker; web approval preparation needs its public address. Deploy the additive migrations and compatible worker with the web release. Keep live execution disabled until the reviewed program artifact and deployment match, recovery drills pass, and an owner-approved small funded buy/sell/stop/revoke/withdraw flow has been verified. No existing plan or wallet login is automatically converted into trading permission.

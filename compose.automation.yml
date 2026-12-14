@@ -1,0 +1,11 @@
+# Optional overlay: only the persistent worker receives the operator signing key.
+# Both web and worker need AUTOMATION_EXECUTOR_ADDRESS in runtime.env.
+services:
+  worker:
+    environment:
+      AUTOMATION_EXECUTOR_KEYPAIR_FILE: /run/secrets/automation_executor
+    secrets:
+      - automation_executor
+secrets:
+  automation_executor:
+    file: ${AUTOMATION_EXECUTOR_KEYPAIR_FILE:?Set the protected host executor key file}
