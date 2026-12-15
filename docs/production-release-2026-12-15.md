@@ -1,8 +1,20 @@
 # Production release — 15 December 2026
 
-## Latest: step-by-step automation setup
+## Latest: shared token selection and available Sell balances
 
-The automation setup release is running at [app.oskren.space](https://app.oskren.space/rules?surface=actions&mode=demo): `20261215T125027Z-a5fc6f02efac`, exact application source `1ba0c9eabb9908b58f917e43cc49228508f71413`. It replaces the previous app image with a Trade → Trigger → Review flow. DCA is optional, advanced controls are disclosed when needed, and saved automation management remains in Plans. Rules still opens in the Visual editor by default.
+The shared token-picker release is running at [app.oskren.space](https://app.oskren.space): `20261215T143603Z-855a272068c2`, exact application source `5694552ca66cf6da0e097c2966fadcfb38bbfb89`. Automations now shares the Visual editor's searchable token picker. Visual Sell, Sell once and DCA Sell list positive available holdings from the selected mode and show their amounts; Buy retains market and mint search.
+
+The production build, isolated database restore/migration and credential recovery/revocation checks passed. Cutover preserved account state, PostgreSQL, unrelated service containers, the edge proxy and the worker-only executor signing mount. Independent read-only checks confirmed the exact release on both public domains and ready database/worker health. The archive SHA-256 is `ba451118feceebddcef378ada681cbfcaf7317120ae5b1d89f435c2b16eeb9ca`; the matching image-content fingerprint is `4d58e41912aef0a61f2fe348423952f582a0aaf9f15694161f222d6609e6f9a6`.
+
+Local verification passed 87 focused tests across five files, TypeScript, formatting and diff checks. Browser checks covered new token registration, positive/zero holding Sell filters, the empty Live state, acknowledged autosave/refresh and nested-modal Escape/focus recovery. Eight responsive cases covered 320, 390, 768 and 1440 CSS pixels in both themes without horizontal overflow. Public browser checks then confirmed three Raydium Buy-search results including the canonical mint, the three positive Demo Sell holdings and amounts, and no held-token match for Raydium. The original Buy selection was restored; no token import, activation or wallet action was performed.
+
+The existing single-owner pilot configuration and mainnet contract remain unchanged. The funded test remains paused; this release performed no wallet signing, funding or activation and does not verify a funded swap. No anonymous mutation smoke was run against the existing pilot configuration.
+
+[Scoped UI verification](verification/shared-token-picker-2026-12-15.md) and [public release evidence](verification/shared-token-picker-release-2026-12-15.json) separate local checks, deployment evidence and remaining limits. Prior releases below are historical. Later documentation-only changes do not alter the application source recorded above.
+
+## Historical: step-by-step automation setup
+
+The earlier automation setup release ran at [app.oskren.space](https://app.oskren.space/rules?surface=actions&mode=demo): `20261215T125027Z-a5fc6f02efac`, exact application source `1ba0c9eabb9908b58f917e43cc49228508f71413`. It replaces the previous app image with a Trade → Trigger → Review flow. DCA is optional, advanced controls are disclosed when needed, and saved automation management remains in Plans. Rules still opens in the Visual editor by default.
 
 The production image build, isolated database restore/migration and credential recovery/revocation checks passed. Cutover took a fresh validated database backup and preserved existing account state, PostgreSQL, unrelated running containers, the edge proxy and the worker-only executor mount. Independent read-only checks confirmed the exact source on both public domains, ready database/worker health and the existing restriction to one private pilot owner. The image archive SHA-256 is `a1db3427ac1593a9b142ba679c1a423e9eee9a643d62969caf5aa977f2a6c5ee`.
 

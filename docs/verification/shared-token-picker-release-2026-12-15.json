@@ -1,0 +1,90 @@
+{
+  "releaseId": "20261215T143603Z-855a272068c2",
+  "gitCommit": "5694552ca66cf6da0e097c2966fadcfb38bbfb89",
+  "imageId": "sha256:044d10f8f42da81a07ceecd029875275ba20b5422f661d13d2ab5f42a3d5fc9f",
+  "databaseStatePreserved": true,
+  "health": {
+    "database": "ready",
+    "worker": "ready",
+    "mode": "persistent-strategies-and-wallet-approved"
+  },
+  "automationEnabled": true,
+  "executorSecretWorkerOnly": true,
+  "appHelperMovedFunds": false,
+  "liveTradingVerified": false,
+  "unrelatedContainerIdsPreserved": true,
+  "postgresContainerPreserved": true,
+  "proxyPreserved": true,
+  "pilotOwnerCount": 1,
+  "independentReadOnlyChecksPassed": true,
+  "publicOrigin": "https://app.oskren.space",
+  "publicReleaseVerified": true,
+  "landingReleaseVerified": true,
+  "publicHealth": {
+    "database": "ready",
+    "worker": "ready",
+    "mode": "persistent-strategies-and-wallet-approved"
+  },
+  "smartContractUnchangedByAppRelease": true,
+  "fundedPilotPaused": true,
+  "imageProvenance": {
+    "sourceSha256": "855a272068c2c02afa6f38bbb78b04fa5e4b479518e6db207e8f111413b7713a",
+    "builtAt": "2026-12-15T14:36:03.834088+00:00",
+    "contentFingerprintSha256": "4d58e41912aef0a61f2fe348423952f582a0aaf9f15694161f222d6609e6f9a6",
+    "archiveSha256": "ba451118feceebddcef378ada681cbfcaf7317120ae5b1d89f435c2b16eeb9ca",
+    "archiveBytes": 292129782
+  },
+  "verificationScope": {
+    "focusedTestsPassed": 87,
+    "focusedTestFiles": 5,
+    "typecheckPassed": true,
+    "formattingPassed": true,
+    "diffCheckPassed": true,
+    "localBrowserChecks": {
+      "isolatedDemoEnvironment": true,
+      "responsiveWidthsCssPixels": [320, 390, 768, 1440],
+      "themesTested": 2,
+      "responsiveCases": 8,
+      "horizontalOverflowObserved": false,
+      "newTokenRegistrationAndSelectionPassed": true,
+      "zeroHoldingTokenExcludedFromSell": true,
+      "positiveAvailableSellBalancesDisplayed": true,
+      "liveEmptyStatePassed": true,
+      "draftAutosaveAndRefreshPassed": true,
+      "nestedEscapeAndFocusRecoveryPassed": true
+    },
+    "publicBrowserVisualCheck": "passed",
+    "anonymousMutationSmokePerformed": false,
+    "broaderTestSuiteRepeated": false
+  },
+  "limits": [
+    "No wallet signing, funding or activation performed for this UI release.",
+    "Funded trading and physical mobile-wallet behavior remain unverified."
+  ],
+  "publicBrowserChecks": {
+    "checkedAt": "2026-12-15T14:53:53.630Z",
+    "sourceCommit": "5694552ca66cf6da0e097c2966fadcfb38bbfb89",
+    "buyRaydiumSearchResults": 3,
+    "canonicalRaydiumResultPresent": true,
+    "sellDemoAvailableHoldings": [
+      {
+        "symbol": "JUP",
+        "available": "2400"
+      },
+      {
+        "symbol": "BONK",
+        "available": "85000000"
+      },
+      {
+        "symbol": "WIF",
+        "available": "1250"
+      }
+    ],
+    "raydiumWithoutBalanceExcludedFromSell": true,
+    "unmatchedSellSearchShowsEmptyState": true,
+    "originalBuySelectionRestored": true,
+    "importsPerformed": false,
+    "activationPerformed": false,
+    "walletActionsPerformed": false
+  }
+}

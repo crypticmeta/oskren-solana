@@ -15,6 +15,10 @@ Visual Sell, Sell once and DCA Sell share `availableTradeBalances`. It uses exac
 - The modal was inspected at 320, 390, 768 and 1440 CSS pixels in both themes: **eight cases**, with no document or dialog horizontal overflow. Modal bounds and private screenshots were recorded. Theme and viewport overrides were restored.
 - No application-origin console error was observed. Installed wallet extensions emitted their existing provider-injection collisions.
 
-The local development process later exited with SIGTERM; no application exception was recorded. Browser checks had completed, and the task's local worker was stopped afterward. This does not establish funded trading, physical mobile-wallet behavior or a complete browser/device matrix.
+These checks do not establish funded trading, physical mobile-wallet behavior or a complete browser/device matrix.
 
-Production build, deployment and public verification are recorded separately after release. The contract and server-side trading permissions were not changed by this UI refinement.
+## Deployed release
+
+Production release `20261215T143603Z-855a272068c2` uses exact application source `5694552ca66cf6da0e097c2966fadcfb38bbfb89`. The image build, isolated migration and credential recovery/revocation checks passed. Independent read-only checks confirmed the public release and ready health, preserved account state, PostgreSQL, unrelated containers and edge configuration. The existing single-owner pilot configuration, worker-only signing mount and mainnet contract were preserved; the funded pilot remains paused.
+
+[Whitelisted release evidence](shared-token-picker-release-2026-12-15.json) records provenance and service checks. Public browser verification passed against the exact deployed source. Buy search returned three Raydium results including the canonical mint. Demo Sell showed JUP 2,400, BONK 85,000,000 and WIF 1,250 available; searching Raydium returned no held-token matches. The original Buy selection was restored. No token imports, activation or wallet actions were performed. No anonymous mutation smoke, wallet signing, funding or activation was performed for this UI release.

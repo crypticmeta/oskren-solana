@@ -23,12 +23,12 @@ The visual editor is the default rule-building surface. It connects independent 
 
 ### Execution paths
 
-| Path                 | Behaviour                                                                                                                                       | Current verification                                                                                |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Visual editor · Demo | The worker evaluates connected conditions and records simulated one-shot Buy/Sell outcomes.                                                     | Demo save, activation, results and persistence have been exercised.                                 |
-| Automations · Demo   | The worker runs single trades or optional DCA with lifecycle conditions and a lifetime budget.                                                  | An unattended buy-once strategy completed exactly one simulated execution without a browser.        |
-| Visual editor · Live | A matching condition creates an action awaiting individual wallet approval before a Jupiter swap can be submitted.                              | Provider/RPC fixtures; funded wallet approval and settlement remain unverified.                     |
-| Automations · Live   | The owner signs an immutable vault policy and funds its allocation; a separate worker delegate requests bounded swaps without per-swap prompts. | Mainnet program and bytecode verified; private pilot configured, funded execution still unverified. |
+| Path                 | Behaviour                                                                                                                                       | Current verification                                                                         |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Visual editor · Demo | The worker evaluates connected conditions and records simulated one-shot Buy/Sell outcomes.                                                     | Demo save, activation, results and persistence have been exercised.                          |
+| Automations · Demo   | The worker runs single trades or optional DCA with lifecycle conditions and a lifetime budget.                                                  | An unattended buy-once strategy completed exactly one simulated execution without a browser. |
+| Visual editor · Live | A matching condition creates an action awaiting individual wallet approval before a Jupiter swap can be submitted.                              | Provider/RPC fixtures; funded wallet approval and settlement remain unverified.              |
+| Automations · Live   | The owner signs an immutable vault policy and funds its allocation; a separate worker delegate requests bounded swaps without per-swap prompts. | Mainnet deployment checked; private pilot configured, funded execution still unverified.     |
 
 All paths use CoinGecko observations. Missing or stale data blocks affected evaluations. The worker never receives the owner's wallet key. Existing plans retain their execution mode and approval requirements; switching editors does not convert a graph plan into a vault strategy.
 
@@ -49,7 +49,9 @@ For a persistent Demo instead, open [Rules → Automations](https://app.oskren.s
 
 Both editors use the same searchable token modal. **Buy** searches by name, symbol or full mint; newly discovered tokens are registered and validated on the server before selection. **Sell**, including DCA Sell, shows only eligible holdings with a positive available balance and displays the available amount. Reservations reduce that amount. Demo uses its simulated portfolio; Live requires the matching wallet snapshot. Frozen or otherwise restricted assets stay unavailable.
 
-[Public mobile automation setup](docs/screenshots/automation-setup.jpg) · [Setup and release verification](docs/verification/automation-stepper-2026-12-15.md)
+[Demo holdings-only token picker](docs/screenshots/automation-setup.jpg) · [Shared picker and release verification](docs/verification/shared-token-picker-2026-12-15.md)
+
+The [closed-tab Demo receipt](docs/verification/short-demo-closed-tab-2026-12-15.json) records one simulated 10 USDC purchase of 9.393985 RAY, confirmed after the app tab closed and before it reopened. It verifies the persistent worker's Demo path; it does not establish funded settlement.
 
 ## Drafts and saved graph plans
 
@@ -63,13 +65,15 @@ Plans with execution history offer **Edit copy**, preserving the original plan a
 
 ## Screenshots
 
-UI captured on 15 December 2026 during the final interface review. Workspace screenshots show Demo mode; displayed observations belong to the capture, not a current executable quote.
+The first three images were captured from the public site on 15 December 2026. The fourth uses an isolated local Demo environment running the exact deployed image from source `5694552ca66cf6da0e097c2966fadcfb38bbfb89`; its RAY 9.393985 holding follows a simulated purchase. Workspace screenshots show Demo mode; displayed observations belong to the capture, not a current executable quote.
 
 ![Oskren landing page with an illustrative signal connected to green Buy and red Sell actions](docs/screenshots/landing.jpg)
 
 ![Oskren visual editor connecting market signals and conditions to independent trade actions](docs/screenshots/rule-builder.jpg)
 
 ![Solana token search showing token identities and full mint addresses](docs/screenshots/token-search.jpg)
+
+![Demo Sell token picker showing positive available holdings, including 9.393985 RAY from a simulated purchase](docs/screenshots/automation-setup.jpg)
 
 ## Run locally
 

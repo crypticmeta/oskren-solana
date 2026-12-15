@@ -1,0 +1,37 @@
+{
+  "appSourceCommit": "5694552ca66cf6da0e097c2966fadcfb38bbfb89",
+  "environment": "Isolated local production-mode app and persistent worker",
+  "mode": "Demo",
+  "executionMode": "paper",
+  "status": "completed",
+  "armedAt": "2026-12-15T14:51:30.835555+00:00",
+  "tabClosedAt": "2026-12-15T14:51:33.633Z",
+  "simulatedFillConfirmedAt": "2026-12-15T14:51:41.514866+00:00",
+  "appReopenRequestedAt": "2026-12-15T14:52:12.329Z",
+  "executionOccurredWhileTabClosed": true,
+  "secondsAfterTabClosed": 7.881866,
+  "secondsBeforeReopenRequest": 30.814134,
+  "closedToReopenRequestSeconds": 38.696,
+  "confirmedIntentCount": 1,
+  "input": {
+    "asset": "USDC",
+    "amount": "10",
+    "atomic": "10000000"
+  },
+  "output": {
+    "asset": "RAY",
+    "amount": "9.393985",
+    "atomic": "9393985",
+    "decimals": 6,
+    "mint": "4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R"
+  },
+  "simulated": true,
+  "realFundsMoved": false,
+  "priceData": "Observed CoinGecko data. The result source labelled live refers to price data, not funded execution.",
+  "verificationMethod": "Read-only database strategy, intent and event timestamps compared with recorded browser close and reopen-request timestamps.",
+  "limitations": [
+    "This verifies one unattended simulated purchase while the app tab was closed.",
+    "Demo estimates exclude routing, fees, slippage, liquidity, price impact and network costs.",
+    "This does not verify a funded Jupiter swap."
+  ]
+}
