@@ -1,0 +1,89 @@
+{
+  "releaseId": "20261215T152845Z-a1df4b3c632b",
+  "gitCommit": "1d7720be8ec000412440d03b64b3d82a5845487c",
+  "deploymentVerification": "passed",
+  "imageProvenance": {
+    "sourceSha256": "a1df4b3c632b899b1df74bd8d5393122da8aba5acabf97d744533b43599702a1",
+    "builtAt": "2026-12-15T15:28:45.544599+00:00",
+    "contentFingerprintSha256": "fe776ec77be57d48f10f9fabe23d833e1c326b17a833c53795fef9204dd249d8",
+    "archiveSha256": "a47333865b2a394042a085518de084ad4084676465fba1af3d31a5acea6beffe",
+    "archiveBytes": 292269026
+  },
+  "preflightChecks": {
+    "restoredDatabaseMigrationPassed": true,
+    "statePreserved": true,
+    "activationJsonbColumn": true,
+    "modeIndexValid": true,
+    "activationPendingIndexValid": true,
+    "migrationIdempotencePassed": true,
+    "credentialPersistenceAndRevocationPassed": true
+  },
+  "sourceChecks": {
+    "focusedTestsPassed": 143,
+    "focusedTestFiles": 9,
+    "typecheckPassed": true,
+    "formattingPassed": true,
+    "diffCheckPassed": true
+  },
+  "cleanup": {
+    "automationsRemoved": 9,
+    "graphPlansRemoved": 14,
+    "graphRunsRemoved": 12,
+    "remainingAutomations": 0,
+    "remainingGraphPlans": 0,
+    "remainingGraphRuns": 0,
+    "remainingVaultRequests": 0,
+    "remainingIntents": 0,
+    "remainingLiveQuotes": 0,
+    "accountBalancesAndBasketsPreserved": true,
+    "walletOwnershipAndCredentialsPreserved": true,
+    "freshBackupAndVerifiedOffsiteCopy": true
+  },
+  "pilotOwnerCount": 1,
+  "smartContractUnchangedByAppRelease": true,
+  "fundedPilotPaused": true,
+  "liveTradingVerified": false,
+  "publicBrowserVisualCheck": "passed",
+  "imageId": "sha256:6f359f7e6d494d64372a417be1efa88be4718323519f5dac5dd1545c090c4f7a",
+  "databaseStatePreserved": true,
+  "health": {
+    "database": "ready",
+    "worker": "ready",
+    "mode": "persistent-strategies-and-wallet-approved"
+  },
+  "automationEnabled": true,
+  "executorSecretWorkerOnly": true,
+  "appHelperMovedFunds": false,
+  "unrelatedContainerIdsPreserved": true,
+  "postgresContainerPreserved": true,
+  "proxyPreserved": true,
+  "independentReadOnlyChecksPassed": true,
+  "publicOrigin": "https://app.oskren.space",
+  "publicReleaseVerified": true,
+  "landingReleaseVerified": true,
+  "publicHealth": {
+    "database": "ready",
+    "worker": "ready",
+    "mode": "persistent-strategies-and-wallet-approved"
+  },
+  "limits": [
+    "Provider/chain activation tests use fixtures; funded Jupiter execution remains unverified.",
+    "No wallet signing, funding or Live activation was performed for this release."
+  ],
+  "publicBrowserChecks": {
+    "route": "/plans",
+    "modeSelectorVisible": true,
+    "demoEmptyStateVerified": true,
+    "liveEmptyStateVerified": true,
+    "createAutomationCtaMatchesSelectedMode": true,
+    "oldPlanRowsAbsent": true,
+    "demoModeRestored": true,
+    "existingWalletSessionPreserved": true,
+    "tokenImportsPerformed": false,
+    "planCreationPerformed": false,
+    "activationPerformed": false,
+    "walletActionsPerformed": false,
+    "viewportOrThemeChanged": false,
+    "temporaryTabsClosed": true
+  }
+}

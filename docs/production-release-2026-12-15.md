@@ -1,8 +1,22 @@
 # Production release — 15 December 2026
 
-## Latest: shared token selection and available Sell balances
+## Latest: Activate and monitor, mode-scoped Plans and SOL labels
 
-The shared token-picker release is running at [app.oskren.space](https://app.oskren.space): `20261215T143603Z-855a272068c2`, exact application source `5694552ca66cf6da0e097c2966fadcfb38bbfb89`. Automations now shares the Visual editor's searchable token picker. Visual Sell, Sell once and DCA Sell list positive available holdings from the selected mode and show their amounts; Buy retains market and mint search.
+The release is running at [app.oskren.space](https://app.oskren.space): `20261215T152845Z-a1df4b3c632b`, exact application source `1d7720be8ec000412440d03b64b3d82a5845487c`. Independent read-only checks verified the exact release on both public domains, ready database/worker health, preserved account state, PostgreSQL, unrelated service containers, edge proxy configuration and the worker-only executor signing mount. Existing permissions remain restricted to one private pilot owner.
+
+Live activation now binds the reviewed strategy revision to an explicit activation request: after the owner signs the funding transaction, the server confirms it, validates the policy and allocation, and starts monitoring. Existing historical requests are not opted in by migration. Plans, Activity and the overview remain scoped to Demo or Live. Canonical wrapped SOL displays as SOL while retaining its exact mint and balance; funding and withdrawal review explain that returned tokens remain wrapped. Native wrapping/unwrapping was not added.
+
+The image build, restored-database migration, activation JSON and mode/pending-activation index checks passed. Repeated migration preserved restored state, and credential persistence/revocation checks passed. The archive SHA-256 is `a47333865b2a394042a085518de084ad4084676465fba1af3d31a5acea6beffe`.
+
+The owner-authorized cleanup removed 9 automations, 14 graph plans and 12 graph runs after a validated backup and verified offsite copy. No initialized vault or occupied token account existed for the expired unsigned request. Post-cleanup plan/run/automation/request/intent/quote counts were zero; account balances, baskets, wallet ownership and credentials were preserved. Cleanup did not move funds or activate Live trading.
+
+Local validation passed 143 focused tests across nine files, TypeScript, formatting and diff checks. Browser checks covered a simulated Demo activation with an unmet start condition, Monitoring, pause/resume, keyboard-operated Details, mode switching and eight responsive/theme cases. Public browser checks confirmed the Plans mode selector, separate Demo and Live empty states, matching mode parameters in their create-automation links, and absence of the removed rows. Demo mode was restored and the existing wallet session preserved. No imports, plan creation, activation or wallet actions were performed; public theme and viewport settings were unchanged. Existing single-owner pilot permissions are preserved; the funded test remains paused and funded Jupiter execution is unverified.
+
+[Activation verification](verification/activation-flow-2026-12-15.md) and [whitelisted release evidence](verification/activation-release-2026-12-15.json) record the checks and limits. Previous releases below are historical.
+
+## Historical: shared token selection and available Sell balances
+
+The earlier shared token-picker release ran at [app.oskren.space](https://app.oskren.space): `20261215T143603Z-855a272068c2`, exact application source `5694552ca66cf6da0e097c2966fadcfb38bbfb89`. Automations now shares the Visual editor's searchable token picker. Visual Sell, Sell once and DCA Sell list positive available holdings from the selected mode and show their amounts; Buy retains market and mint search.
 
 The production build, isolated database restore/migration and credential recovery/revocation checks passed. Cutover preserved account state, PostgreSQL, unrelated service containers, the edge proxy and the worker-only executor signing mount. Independent read-only checks confirmed the exact release on both public domains and ready database/worker health. The archive SHA-256 is `ba451118feceebddcef378ada681cbfcaf7317120ae5b1d89f435c2b16eeb9ca`; the matching image-content fingerprint is `4d58e41912aef0a61f2fe348423952f582a0aaf9f15694161f222d6609e6f9a6`.
 

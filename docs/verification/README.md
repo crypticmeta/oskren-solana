@@ -4,6 +4,10 @@
 
 Demo uses real CoinGecko observations with simulated execution. An imported wallet balance is a snapshot used by the app; Demo never moves those tokens. Missing or stale market data stays unavailable instead of being replaced with a fictional price.
 
+## Latest release
+
+The [Activate-and-monitor review](activation-flow-2026-12-15.md) records 143 focused tests, local Demo monitoring and responsive checks, and the guarded old-plan cleanup. [Release evidence](activation-release-2026-12-15.json) identifies deployed source `1d7720be8ec000412440d03b64b3d82a5845487c`, verified public release/health and preservation checks. Public browser checks passed for separate Demo/Live Plans empty states and mode-matched create links, with no removed rows visible. Demo was restored and the existing wallet session preserved; no imports, plan creation, activation or wallet actions were performed. The single-owner funded pilot remains paused and no funded settlement is claimed.
+
 ## Evidence boundaries
 
 | Area                        | Status                                                                                                            |
@@ -16,7 +20,7 @@ Demo uses real CoinGecko observations with simulated execution. An imported wall
 | Wallet compatibility        | Extension discovery/UI and API boundaries checked; complete user-owned provider/device matrix remains outstanding |
 | Profitability               | No profitability claim or historical performance result                                                           |
 
-The first three [current screenshots](../screenshots/) were captured from the public site on 15 December 2026 using the crypticmeta Chrome profile. The fourth, `automation-setup.jpg`, now shows the shared Sell picker in an isolated local Demo environment running the exact deployed image from source `5694552ca66cf6da0e097c2966fadcfb38bbfb89`. Its RAY 9.393985 holding follows a simulated purchase. Workspace captures use disconnected Demo mode with sample holdings and simulated trades. Public token mint addresses are not wallet identifiers. No wallet connection or signing was part of those captures. The [final UI audit](final-ui-audit-2026-12-15.md) records the responsive checks, autosave and condition-preview verification separately from funded Live execution.
+The first three [current screenshots](../screenshots/) were captured from the public site on 15 December 2026 using the crypticmeta Chrome profile. The fourth, `automation-setup.jpg`, now shows the shared Sell picker in an isolated local Demo environment running the then-deployed image from source `5694552ca66cf6da0e097c2966fadcfb38bbfb89`. Its RAY 9.393985 holding follows a simulated purchase. Workspace captures use disconnected Demo mode with sample holdings and simulated trades. Public token mint addresses are not wallet identifiers. No wallet connection or signing was part of those captures. The [final UI audit](final-ui-audit-2026-12-15.md) records the responsive checks, autosave and condition-preview verification separately from funded Live execution.
 
 The later [automation setup review](automation-stepper-2026-12-15.md) covers the Trade → Trigger → Review form, 24 local responsive/theme cases, focused errors, save/activation recovery and a local simulated buy. Its earlier empty-form mobile screenshot has been replaced by the Demo holdings-picker capture described above. [Deployment evidence](automation-stepper-release-2026-12-15.json) identifies its exact application source and preserves the distinction between a configured private pilot and unverified funded execution.
 
