@@ -148,7 +148,7 @@
       "Agave CLI3.1.14 upgradeable-loader-v3 fresh deploy, no explicit --max-len, no --with-compute-unit-price, no failed/re-signed attempts",
       "Program ID and buffer each have distinct signer addresses; direct deployment buffer authority equals upgrade authority",
       "CLI funds buffer with full ProgramData rent; loader drains buffer back to payer before creating ProgramData. Peak rent is not doubled.",
-      "Program and ProgramData rent is a locked deposit, reclaimable by authority only by closing an upgradeable program; this disables the program and is not an operating-cost refund. Immutable program cannot be closed.",
+      "ProgramData rent is reclaimable by the retained upgrade authority only by closing the program, disabling it. Loader-v3 leaves the 36-byte Program account and its rent in place. Immutable programs cannot be closed; transaction fees are not refunded.",
       "V1 contract has no policy/ATA close instruction, so per-strategy rent currently has no reclaim path through v1.",
       "Existing app/worker hosting and provider subscriptions excluded; trading allocation and executor SOL are separate working balances."
     ],
@@ -167,6 +167,17 @@
       "allSmallTestFundingSol": 0.365,
       "allSmallTestFundingUsdIncludingTenUsdc": 30.80865,
       "note": "Working balances and trading allocation are not deployment expenses; rent is locked account funding; base/priority fees are spent."
+    },
+    "closure": {
+      "checkedAtUtc": "2026-12-15T05:43:48.998321+00:00",
+      "programDataRefundableLamports": 284931475,
+      "programAccountRetainedLamports": 422300,
+      "closingFeeAdditional": true,
+      "transactionFeesRefundable": false,
+      "requiresRetainedUpgradeAuthority": true,
+      "withdrawAllVaultAssetsFirst": true,
+      "programIdReusableAfterClose": false,
+      "source": "https://github.com/anza-xyz/agave/blob/v3.1.14/programs/bpf_loader/src/lib.rs#L960-L1060"
     }
   },
   "applicationValidation": {
