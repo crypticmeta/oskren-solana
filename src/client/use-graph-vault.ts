@@ -96,6 +96,8 @@ export function useGraphVault({
     }[];
   } | null>(null);
   const refresh = useCallback(async () => {
+    // Let the workspace establish its credential before making parallel reads.
+    if (!accountId) return;
     const captured = scope.current;
     const version = ++readVersion.current;
     try {
