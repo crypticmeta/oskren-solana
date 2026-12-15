@@ -1080,6 +1080,110 @@ mod tests {
             Err(error(VaultError::OutputFloor))
         );
     }
+
+    // Deterministic test data only; no wallet or cryptographic randomness.
+    fn next_reference_value(seed: &mut u64) -> u64 {
+        *seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        *seed
+    }
+
+    #[test]
+    fn rate_checks_match_an_independent_integer_inequality_across_boundaries() {
+        let mut p = fixture().policy;
+        p.buy_budget = u64::MAX;
+        p.sell_budget = u64::MAX;
+        p.max_buy = u64::MAX;
+        p.max_sell = u64::MAX;
+        let edges = [
+            0,
+            1,
+            999_999_999,
+            1_000_000_000,
+            1_000_000_001,
+            u64::MAX - 1,
+            u64::MAX,
+        ];
+        let mut cases = 0;
+        let mut check = |amount: u64, rate: u64, min_out: u64| {
+            p.min_buy_rate = rate;
+            p.min_sell_rate = rate;
+            // Compare cross-products instead of reproducing the implementation's
+            // ceiling division. Both products fit within u128 for u64 operands.
+            let expected = amount > 0
+                && min_out > 0
+                && (min_out as u128) * 1_000_000_000 >= (amount as u128) * (rate as u128);
+            for buy in [true, false] {
+                assert_eq!(
+                    p.validate_trade(&p.delegate, buy, amount, min_out, 0, 150, &clock())
+                        .is_ok(),
+                    expected,
+                    "rate boundary: buy={buy}, input={amount}, rate={rate}, output={min_out}"
+                );
+                cases += 1;
+            }
+        };
+        for amount in edges {
+            for rate in edges {
+                for min_out in edges {
+                    check(amount, rate, min_out);
+                }
+            }
+        }
+        let mut seed = 0x4f53_4b52_5241_5445;
+        for _ in 0..10_000 {
+            let amount = next_reference_value(&mut seed);
+            let rate = next_reference_value(&mut seed);
+            let min_out = next_reference_value(&mut seed);
+            check(amount, rate, min_out);
+        }
+        assert_eq!(cases, 20_686);
+    }
+
+    #[test]
+    fn budget_checks_match_widened_reference_arithmetic_for_both_directions() {
+        let mut p = fixture().policy;
+        let edges = [0, 1, 2, 50, 100, u64::MAX - 1, u64::MAX];
+        let mut cases = 0;
+        let mut check = |amount: u64, spent: u64, budget: u64, cap: u64| {
+            p.buy_spent = spent;
+            p.sell_spent = spent;
+            p.buy_budget = budget;
+            p.sell_budget = budget;
+            p.max_buy = cap;
+            p.max_sell = cap;
+            let expected =
+                amount > 0 && amount <= cap && (spent as u128) + (amount as u128) <= budget as u128;
+            for buy in [true, false] {
+                assert_eq!(
+                    p.validate_trade(&p.delegate, buy, amount, 1, 0, 150, &clock()).is_ok(),
+                    expected,
+                    "budget boundary: buy={buy}, input={amount}, spent={spent}, budget={budget}, cap={cap}"
+                );
+                cases += 1;
+            }
+        };
+        for amount in edges {
+            for spent in edges {
+                for budget in edges {
+                    for cap in edges {
+                        check(amount, spent, budget, cap);
+                    }
+                }
+            }
+        }
+        let mut seed = 0x4f53_4b52_4341_5053;
+        for _ in 0..10_000 {
+            let amount = next_reference_value(&mut seed);
+            let spent = next_reference_value(&mut seed);
+            let budget = next_reference_value(&mut seed);
+            let cap = next_reference_value(&mut seed);
+            check(amount, spent, budget, cap);
+        }
+        assert_eq!(cases, 24_802);
+    }
+
     #[test]
     fn accepts_current_exact_in_jupiter_v2_families_and_rejects_unknown_discriminators() {
         for discriminator in [ROUTE_V2, SHARED_ROUTE_V2] {

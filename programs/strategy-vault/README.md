@@ -23,13 +23,13 @@ State is exactly 306 bytes. Magic/version is `OSKRVLT1` (8 bytes); bump is at of
 
 Instructions:
 
-| Opcode | Payload after opcode | Accounts in order |
-|---|---|---|
-| 0 initialize | UUID16, delegate32, asset mint32, policy hash32, permissions u8, seven u64 values: buy budget, max buy, sell budget, max sell, expiry, min buy rate, min sell rate | owner writable signer; vault writable; asset mint readonly; System program |
-| 1 trade | direction u8 (`0` buy, `1` sell), input amount u64, min output u64, nonce u64, valid-until slot u64, route account count u16, one flags byte per route account (write1, signer2), route data length u16, route bytes | delegate signer; vault writable; USDC ATA writable; asset ATA writable; Jupiter program; ordered route accounts |
-| 2 freeze | boolean u8 | owner signer; vault writable |
-| 3 revoke | none | owner signer; vault writable |
-| 4 withdraw | asset selector u8 (`0` USDC, `1` traded asset), amount u64 | owner signer; vault readonly; source vault ATA writable; owner's canonical ATA writable; classic Token program |
+| Opcode       | Payload after opcode                                                                                                                                                                                                 | Accounts in order                                                                                               |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| 0 initialize | UUID16, delegate32, asset mint32, policy hash32, permissions u8, seven u64 values: buy budget, max buy, sell budget, max sell, expiry, min buy rate, min sell rate                                                   | owner writable signer; vault writable; asset mint readonly; System program                                      |
+| 1 trade      | direction u8 (`0` buy, `1` sell), input amount u64, min output u64, nonce u64, valid-until slot u64, route account count u16, one flags byte per route account (write1, signer2), route data length u16, route bytes | delegate signer; vault writable; USDC ATA writable; asset ATA writable; Jupiter program; ordered route accounts |
+| 2 freeze     | boolean u8                                                                                                                                                                                                           | owner signer; vault writable                                                                                    |
+| 3 revoke     | none                                                                                                                                                                                                                 | owner signer; vault writable                                                                                    |
+| 4 withdraw   | asset selector u8 (`0` USDC, `1` traded asset), amount u64                                                                                                                                                           | owner signer; vault readonly; source vault ATA writable; owner's canonical ATA writable; classic Token program  |
 
 The PDA signer bit belongs only to the inner Jupiter CPI. The outer transaction is signed by the delegate. The vault policy account is forwarded readonly into the route even though it is writable for this program's post-settlement accounting. The client preserves requested CPI privileges explicitly rather than inferring them from transaction-wide account privileges.
 
@@ -48,6 +48,8 @@ node --import tsx programs/strategy-vault/tests/validator-smoke.mjs
 `Cargo.lock` pins dependencies. The host Rust suite covers policy/nonce/expiry enforcement, entrypoint validation, owner controls, and pre/post settlement through an explicitly emulated Jupiter CPI. The local runtime suite loads the actual vault SBF binary and a [test-only router](tests/mock-router/README.md) into an isolated temporary validator. It uses real classic SPL Token CPIs to simulate buys, sells, owner withdrawals, controls, native-reserve conservation and rejected-settlement rollback. The router is not Jupiter; no real Jupiter route is executed. Signature verification is disabled only in these local simulations; no private keys or public-cluster transactions are used. `VAULT_TEST_RPC_PORT` can select another local port.
 
 The [14 December 2026 engineering review](../../docs/strategy-vault-audit-2026-12-14.md) records fixes, remaining trust boundaries, the tested binary hash, validation evidence and a current deployment-cost estimate. This review is not an independent third-party security audit.
+
+The [15 December defensive security review](../../docs/strategy-vault-security-review-2026-12-15.md) adds independent arithmetic-reference checks and lifecycle/isolation runtime regressions, records remaining risks, and distinguishes completed defensive checks from unperformed exploit and mainnet integration work.
 
 Build artifacts and auto-generated deployment keypairs remain under ignored `target/`; never copy them into source or logs. Mainnet deployment, upgrade-authority choice, independent security review and separately authorized funded end-to-end Jupiter validation remain release requirements.
 

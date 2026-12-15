@@ -190,6 +190,7 @@ async function vaultFixture(options = {}) {
   };
 }
 const normal = await vaultFixture();
+const isolated = await vaultFixture();
 const native = await vaultFixture({ assetMint: WSOL });
 const expired = await vaultFixture({ expiresAt: 1n });
 const spent = await vaultFixture({ buySpent: 99_999_995n });
@@ -443,6 +444,125 @@ try {
     [initDustVault],
     (r) => assert.equal(policy(r.accounts[0]).buyBudget, 100_000_000n),
     fixture.owner,
+  );
+  // Simulations do not persist state: place both initializations in one
+  // transaction to exercise the existing-account branch in the real runtime.
+  await fails(
+    "existing vault rejects reinitialization",
+    [
+      await buildInitializeInstruction(init),
+      await buildInitializeInstruction(init),
+    ],
+    1,
+    fixture.owner,
+  );
+  await success(
+    "same-owner vaults isolate nonces and cumulative budgets",
+    [
+      trade(normal),
+      trade(isolated, "sell", { amount: 4n }),
+      trade(normal, "buy", { amount: 7n, nonce: 1n }),
+    ],
+    [normal.vault, isolated.vault, spent.vault],
+    (r) => {
+      const first = policy(r.accounts[0]),
+        second = policy(r.accounts[1]);
+      assert.equal(first.owner, second.owner);
+      assert.equal(first.nextNonce, 2n);
+      assert.equal(first.buySpent, 17n);
+      assert.equal(first.sellSpent, 0n);
+      assert.equal(second.nextNonce, 1n);
+      assert.equal(second.buySpent, 0n);
+      assert.equal(second.sellSpent, 4n);
+      assert.equal(policy(r.accounts[2]).buySpent, 99_999_995n);
+      assert.equal(policy(r.accounts[2]).nextNonce, 0n);
+    },
+  );
+  await success(
+    "freeze changes only status bit preserving nonzero counters",
+    [buildFreezeInstruction({ ...control(spent), frozen: true })],
+    [spent.vault],
+    (r) => {
+      const expected = Buffer.from(
+        accounts.get(spent.vault).account.data[0],
+        "base64",
+      );
+      expected[9] |= 4;
+      assert.equal(r.accounts[0].data[0], expected.toString("base64"));
+    },
+    spent.owner,
+  );
+  await success(
+    "freeze unfreeze and withdrawal preserve full policy state",
+    [
+      buildFreezeInstruction({ ...control(spent), frozen: true }),
+      await buildWithdrawInstruction({
+        ...control(spent),
+        assetMint: spent.assetMint,
+        direction: "buy",
+        amount: 50n,
+      }),
+      buildFreezeInstruction({ ...control(spent), frozen: false }),
+    ],
+    [spent.vault, spent.ownerBase],
+    (r) => {
+      assert.equal(
+        r.accounts[0].data[0],
+        accounts.get(spent.vault).account.data[0],
+      );
+      assert.equal(amount(r.accounts[1]), 50n);
+    },
+    spent.owner,
+  );
+  const donation = Buffer.alloc(12);
+  donation.writeUInt32LE(2); // SystemInstruction::Transfer
+  donation.writeBigUInt64LE(25n, 4);
+  await success(
+    "WSOL donation permissionless sync and owner recovery",
+    [
+      {
+        programAddress: address(SYSTEM),
+        accounts: [
+          {
+            address: address(fixture.delegate),
+            role: AccountRole.WRITABLE_SIGNER,
+          },
+          {
+            address: address(native.assetTokenAccount),
+            role: AccountRole.WRITABLE,
+          },
+        ],
+        data: donation,
+      },
+      {
+        programAddress: address(TOKEN_PROGRAM),
+        accounts: [
+          {
+            address: address(native.assetTokenAccount),
+            role: AccountRole.WRITABLE,
+          },
+        ],
+        data: Uint8Array.of(17),
+      }, // TokenInstruction::SyncNative has no signer.
+      await buildWithdrawInstruction({
+        ...control(native),
+        assetMint: WSOL,
+        direction: "sell",
+        amount: 1025n,
+      }),
+    ],
+    [native.vault, native.assetTokenAccount, native.ownerAsset],
+    (r) => {
+      assert.equal(
+        r.accounts[0].data[0],
+        accounts.get(native.vault).account.data[0],
+      );
+      assert.equal(amount(r.accounts[1]), 0n);
+      assert.equal(r.accounts[1].lamports, NATIVE_RESERVE);
+      assert.equal(amount(r.accounts[2]), 1025n);
+      assert.equal(r.accounts[2].lamports, NATIVE_RESERVE + 1025);
+    },
+    native.owner,
   );
   await success(
     "buy uses actual Token CPI and increments nonce",

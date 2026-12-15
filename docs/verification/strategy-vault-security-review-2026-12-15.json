@@ -1,0 +1,103 @@
+{
+  "reviewedAtUtc": "2026-12-15T06:03:17.190969+00:00",
+  "baselineCommit": "abf3582c68de91347d12adf1d0bd73c594622f30",
+  "productionRustUnchanged": true,
+  "productionSectionSha256": "004c10b030b32c51db29321bc7a0f725d898ec8d4417abd4f906abebfed0ffaf",
+  "binaryBytes": 110480,
+  "binarySha256": "8593f973bec8092be4d0046e6967be493eda3c1323c0f5bac709ecfef50b2780",
+  "confirmedNewContractVulnerabilities": [],
+  "rustHostTestsPassed": 22,
+  "arithmeticReferenceComparisons": {
+    "fixedRate": 20686,
+    "budgetAndCap": 24802,
+    "total": 45488
+  },
+  "focusedApplicationTests": {
+    "files": 3,
+    "passed": 57,
+    "command": "npx vitest run tests/vault-protocol.test.ts tests/server.automation-execution.test.ts tests/server.live.test.ts --maxWorkers=1"
+  },
+  "runtime": {
+    "runtime": "isolated local Solana validator",
+    "result": "passed",
+    "testedAt": "2026-12-15T05:59:28.145Z",
+    "vaultBinarySha256": "8593f973bec8092be4d0046e6967be493eda3c1323c0f5bac709ecfef50b2780",
+    "checks": [
+      "System CPI initialization and ABI",
+      "dust-funded PDA initialization",
+      "existing vault rejects reinitialization",
+      "same-owner vaults isolate nonces and cumulative budgets",
+      "freeze changes only status bit preserving nonzero counters",
+      "freeze unfreeze and withdrawal preserve full policy state",
+      "WSOL donation permissionless sync and owner recovery",
+      "buy uses actual Token CPI and increments nonce",
+      "sell uses actual Token CPI",
+      "sequential buy/sell nonce and cumulative accounting",
+      "owner USDC withdrawal preserves recipient authorities",
+      "owner token withdrawal preserves recipient authorities",
+      "revoke still permits owner withdrawal",
+      "freeze can be undone by owner",
+      "fixed rate floor accepts sufficient output",
+      "wrapped SOL conservation uses real Token transfers",
+      "freeze blocks delegated swap",
+      "revoke blocks delegated swap",
+      "revocation cannot be undone",
+      "expired permission blocks delegated swap",
+      "expired transaction slot blocks swap",
+      "per-trade cap blocks oversized input",
+      "cumulative buy budget enforced",
+      "missing buy permission blocks swap",
+      "fixed rate floor rejects insufficient requested output",
+      "wrong nonce blocks swap",
+      "replayed nonce fails after first successful inner trade",
+      "excess input debit rejected after real Token CPI",
+      "insufficient output rejected after real Token CPI",
+      "missing delegate signer rejected",
+      "missing owner signer rejected",
+      "vault token account with delegate rejected",
+      "foreign recipient owner rejected",
+      "foreign recipient mint rejected",
+      "noncanonical recipient address rejected",
+      "unrelated writable vault-owned token account rejected",
+      "writable vault signer cannot pass through CPI"
+    ],
+    "checkCount": 37,
+    "actualSbfPrograms": ["strategy vault", "test-only mock router"],
+    "realTokenCpi": true,
+    "signatureVerification": false,
+    "sends": 0,
+    "realJupiterRouteTested": false,
+    "failedSimulationReturnedAccountSnapshots": false,
+    "postCpiRollbackCases": 2,
+    "rollbackEvidence": "failed runtime simulations report identical pre/post token balances after actual Token CPIs; failed account snapshots may be null; no public-chain or committed transaction claim"
+  },
+  "cargoAudit": {
+    "knownVulnerabilityCount": 0,
+    "informationalWarnings": {
+      "unmaintained": 1
+    }
+  },
+  "clippy": {
+    "exitCode": 0,
+    "warnings": [
+      "too_many_arguments",
+      "manual_div_ceil",
+      "manual_range_contains"
+    ],
+    "warningClassification": "pre-existing style diagnostics"
+  },
+  "scopeLimits": [
+    "One delegated attack-simulation task was blocked by automatic safety review for possible cybersecurity risk. No results are claimed from that task.",
+    "Completed work uses defensive source review, security invariant checks and isolated local runtime simulations.",
+    "Real Jupiter routing and committed public-chain execution were not tested.",
+    "Local runtime simulations disable cryptographic signature verification; owner-signature verification is tested separately in application tests."
+  ],
+  "remainingTrustRisks": [
+    "Worker controls off-chain signals, schedules, source freshness, percentage slippage and fees; optional fixed rates can be zero.",
+    "Retained upgrade authority can replace shared program code; removing it also removes the ability to close the program.",
+    "Classic token issuer controls can freeze token transfers.",
+    "Foreign-token deposits and native SOL sent directly to the policy PDA have no v1 recovery instruction; account rent has no v1 close path."
+  ],
+  "publicChainSends": 0,
+  "productionChanges": false
+}
