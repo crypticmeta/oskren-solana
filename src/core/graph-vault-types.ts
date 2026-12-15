@@ -1,6 +1,7 @@
 import type { AutomationDefinition, AutomationRuntime } from "./automation";
 import type { ExecutionBudget } from "./execution-budget";
 export interface GraphVaultGroup {
+  preparationOnly?: boolean;
   executionBudget?: ExecutionBudget;
   id: string;
   planId: string;

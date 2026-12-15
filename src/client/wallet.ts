@@ -354,6 +354,11 @@ export function describeWalletTransactionChange(
   originalBytes: Uint8Array,
   returnedBytes: Uint8Array,
 ): string {
+  if (
+    originalBytes.length === returnedBytes.length &&
+    originalBytes.every((byte, index) => byte === returnedBytes[index])
+  )
+    return "unchanged";
   try {
     const before = getCompiledTransactionMessageDecoder().decode(originalBytes);
     const after = getCompiledTransactionMessageDecoder().decode(returnedBytes);

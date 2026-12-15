@@ -123,10 +123,12 @@ export function GraphVaultProgress({ controller }: { controller: Controller }) {
         </div>
       )}
       {controller.groups
-        .filter((g) =>
-          ["awaiting_approval", "confirming", "needs_attention"].includes(
-            g.status,
-          ),
+        .filter(
+          (g) =>
+            !g.preparationOnly &&
+            ["awaiting_approval", "confirming", "needs_attention"].includes(
+              g.status,
+            ),
         )
         .map((g) => {
           const copy = graphVaultStatus(g);

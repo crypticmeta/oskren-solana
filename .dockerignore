@@ -13,3 +13,18 @@ programs/**/target
 **/*-keypair.json
 .impeccable
 docs/design/*.png
+
+# Private execution configuration and generated local artifacts.
+automation.env
+automation.env.*
+outputs/
+*.pem
+*.key
+*.p12
+*.pfx
+*.dump
+*.backup
+*.sql.gz
+*.tar.gz
+*.log
+.DS_Store
