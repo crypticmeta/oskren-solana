@@ -39,11 +39,13 @@ Run from the repository root:
 
 ```sh
 cargo +1.98.1 test --manifest-path programs/strategy-vault/Cargo.toml --lib
-RUSTUP_TOOLCHAIN=1.98.1 cargo build-sbf --manifest-path programs/strategy-vault/Cargo.toml --sbf-out-dir programs/strategy-vault/target/deploy
-RUSTUP_TOOLCHAIN=1.98.1 cargo build-sbf --manifest-path programs/strategy-vault/tests/mock-router/Cargo.toml --sbf-out-dir programs/strategy-vault/target/test-router
+RUSTUP_TOOLCHAIN=1.98.1 programs/strategy-vault/build.sh
+RUSTUP_TOOLCHAIN=1.98.1 cargo-build-sbf --arch v3 --tools-version v1.58 --manifest-path programs/strategy-vault/tests/mock-router/Cargo.toml --sbf-out-dir programs/strategy-vault/target/test-router
 npx vitest run tests/vault-protocol.test.ts
 node --import tsx programs/strategy-vault/tests/validator-smoke.mjs
 ```
+
+Use `cargo-build-sbf` 4.2.0 or newer (deployment uses 4.6.0), platform tools v1.58, and a current Agave CLI/validator. `OSKREN_CARGO_BUILD_SBF` may select an isolated builder binary. [Mainnet now requires SBPF v3 for new deployments](https://solana.com/news/solana-changelog-december-10-2026); the build script pins that target. The older v0 test artifacts in the review records are not mainnet deployment artifacts. [Official migration requirements](https://github.com/anza-xyz/cargo-build-sbf#sbfpv3-migration) describe the compiler and static-syscall requirements.
 
 `Cargo.lock` pins dependencies. The host Rust suite covers policy/nonce/expiry enforcement, entrypoint validation, owner controls, and pre/post settlement through an explicitly emulated Jupiter CPI. The local runtime suite loads the actual vault SBF binary and a [test-only router](tests/mock-router/README.md) into an isolated temporary validator. It uses real classic SPL Token CPIs to simulate buys, sells, owner withdrawals, controls, native-reserve conservation and rejected-settlement rollback. The router is not Jupiter; no real Jupiter route is executed. Signature verification is disabled only in these local simulations; no private keys or public-cluster transactions are used. `VAULT_TEST_RPC_PORT` can select another local port.
 
