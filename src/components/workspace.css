@@ -410,13 +410,13 @@ td small {
   background: var(--primary);
 }
 .allocation-bar > span:nth-child(2) {
-  background: #21a88b;
+  background: var(--success-ink);
 }
 .allocation-bar > span:nth-child(3) {
-  background: #d6aa4f;
+  background: var(--warning-ink);
 }
 .allocation-bar > span:nth-child(4) {
-  background: #bd7c9f;
+  background: var(--danger-ink);
 }
 .basket-value {
   margin-left: auto;
@@ -960,36 +960,6 @@ input::placeholder {
 .wallet-empty .text-button {
   justify-content: center;
   margin: auto;
-}
-.source-setting {
-  border-bottom: 1px solid var(--border);
-  padding-bottom: 20px;
-  margin-bottom: 20px;
-}
-.source-setting h3 {
-  margin-bottom: 6px;
-}
-.source-setting p {
-  margin-bottom: 12px;
-}
-.source-diagnostics {
-  border-top: 1px solid var(--border);
-  padding-top: 18px;
-  margin-top: 24px;
-}
-.source-diagnostics > div {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  font-size: 13px;
-  margin-bottom: 12px;
-}
-.source-diagnostics dt {
-  color: var(--muted);
-}
-.source-diagnostics dd {
-  margin: 0;
-  font-variant-numeric: tabular-nums;
 }
 @media (min-width: 1700px) {
   .main-content {
@@ -1596,10 +1566,4 @@ input::placeholder {
 }
 .attempt-evidence strong {
   color: var(--ink);
-}
-
-.workspace-settings-actions {
-  display: grid;
-  justify-items: start;
-  gap: 16px;
 }

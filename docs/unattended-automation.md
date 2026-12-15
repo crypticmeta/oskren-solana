@@ -1,10 +1,10 @@
 # Persistent automation
 
-The vault program is a separate on-chain deployment from the app and worker. It has not been exercised with a funded Jupiter swap. Owner-authorised live execution stays unavailable until the operator configures the program and private test access. Deployment records distinguish the running app release from on-chain deployment and funded verification.
+The [strategy vault is deployed to Solana mainnet](strategy-vault-mainnet-deployment-2026-12-15.md), separately from the app and worker. Its deployed bytecode and retained upgrade authority have been verified. The [compatible app release](production-release-2026-12-15.md) passed an unattended Demo execution. No funded Jupiter swap has been verified; new Live activation remains disabled with an empty pilot owner allowlist.
 
 ## Product behaviour
 
-Rules → Actions offers **Buy once**, **Sell once**, or optional **DCA**. Each strategy has its own immutable definition after arming, runtime, execution intents, acquired-position ledger and activity. A draft may be edited until a vault approval has been prepared. Existing visual graph plans remain available under Rules → Visual graph with their original approval model.
+Rules opens the visual editor by default. Switch to **Automations** (or open `/rules?surface=actions`) for **Buy once**, **Sell once**, or optional **DCA**. Each strategy has its own immutable definition after arming, runtime, execution intents, acquired-position ledger and activity. A draft may be edited until a vault approval has been prepared. Visual graph plans retain their own one-shot actions and per-swap Live approval model. Choosing Automations does not convert existing graph plans into vault strategies.
 
 Start, trade-while, pause, resume, stop and exit conditions are independent. Conditions support prices, provider-observed 24h volume and market cap, strategy P&L, UTC time windows, AND/OR/NOT, sustained conditions and threshold transitions. The API also supports price-change windows using persisted observations; a window needs real baseline history before it can evaluate. Liquidity predicates are rejected until a liquidity provider is integrated. Missing observations never become zero or satisfy NOT.
 

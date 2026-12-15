@@ -19,6 +19,7 @@ export function AutomationOverview({ accountId }: { accountId: string }) {
     const controller = new AbortController();
     let inFlight = false;
     setSummary(null);
+    setError(false);
     async function load() {
       if (inFlight) return;
       inFlight = true;
@@ -71,12 +72,9 @@ export function AutomationOverview({ accountId }: { accountId: string }) {
   )
     return null;
   return (
-    <section
-      className="automation-overview"
-      aria-label="Persistent strategy overview"
-    >
+    <section className="automation-overview" aria-label="Automation overview">
       <div>
-        <strong className="automation-overview-title">Strategies</strong>
+        <strong className="automation-overview-title">Automations</strong>
         <p>
           {error
             ? "Strategy status is temporarily unavailable."

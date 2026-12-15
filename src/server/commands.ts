@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import Decimal from "decimal.js";
@@ -80,6 +81,7 @@ export const commandSchema = z.discriminatedUnion("type", [
   z
     .object({
       type: z.literal("createFlowPlan"),
+      draftId: z.string().uuid().optional(),
       flow: flowGraphSchema,
       executionMode: z.enum(["paper", "wallet"]),
     })
@@ -345,10 +347,26 @@ export async function command(sessionId: string, input: unknown) {
       return;
     }
     if (cmd.type === "createFlowPlan") {
+      const flow = await validatedFlow(state, cmd.flow, db);
+      const existing =
+        cmd.draftId && state.plans.find((p) => p.id === cmd.draftId);
+      if (existing) {
+        requireUnstartedPlan(state, existing);
+        if (
+          existing.status === "draft" &&
+          !existing.allocations.length &&
+          existing.executionMode === cmd.executionMode &&
+          isDeepStrictEqual(existing.flow, flow)
+        )
+          return;
+        throw new AppError(
+          409,
+          "This draft changed. Reload its latest version before saving.",
+        );
+      }
       if (state.plans.length >= 40)
         throw new AppError(409, "This workspace supports up to 40 plans.");
-      const flow = await validatedFlow(state, cmd.flow, db);
-      const planId = randomUUID();
+      const planId = cmd.draftId ?? randomUUID();
       const plan = {
         id: planId,
         ...flowPlanFields(state, flow, planId),
@@ -584,8 +602,18 @@ export async function command(sessionId: string, input: unknown) {
     const plan = state.plans.find((p) => p.id === cmd.planId);
     if (!plan) throw new AppError(404, "Plan not found.");
     if (cmd.type === "beginPlanEdit" || cmd.type === "updateFlowPlan") {
-      const revision = requireEditRevision(plan, cmd.expectedRevision);
       requireUnstartedPlan(state, plan);
+      // A response may be lost after commit. Replaying that exact update must
+      // not increment revisions or overwrite a subsequent edit.
+      if (
+        cmd.type === "updateFlowPlan" &&
+        plan.status === "draft" &&
+        !plan.allocations.length &&
+        (plan.revision ?? 0) === cmd.expectedRevision + 1 &&
+        isDeepStrictEqual(plan.flow, checkedFlow(cmd.flow))
+      )
+        return;
+      const revision = requireEditRevision(plan, cmd.expectedRevision);
       if (cmd.type === "beginPlanEdit") {
         if (plan.status === "draft") {
           if (plan.allocations.length)

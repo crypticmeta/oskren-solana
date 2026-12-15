@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import "@/components/theme.css";
 import { ThemeInit } from "./theme-init";
+import { Analytics } from "@/components/analytics";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://app.oskren.space"),
@@ -52,7 +53,10 @@ export default function RootLayout({
       <head>
         <ThemeInit />
       </head>
-      <body>{children}</body>
+      <body>
+        {children}
+        <Analytics />
+      </body>
     </html>
   );
 }

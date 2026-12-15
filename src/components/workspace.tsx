@@ -12,7 +12,6 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   RefreshCw,
-  Settings2,
   SlidersHorizontal,
   Wallet,
 } from "lucide-react";
@@ -122,9 +121,7 @@ export function Workspace({ view }: { view: View }) {
   const executionMode = modeSelection.mode;
   const modeReady =
     !!state && modeSelection.ownerId === state.ownerId && modeSelection.ready;
-  const [modal, setModal] = useState<
-    "basket" | "wallet" | "source" | "settings" | "reset" | null
-  >(null);
+  const [modal, setModal] = useState<"basket" | "wallet" | null>(null);
   const [activation, setActivation] = useState<Plan | null>(null);
   const [planEditConfirmation, setPlanEditConfirmation] = useState<Plan | null>(
     null,
@@ -863,6 +860,7 @@ export function Workspace({ view }: { view: View }) {
                     executionMode={executionMode}
                     newBasket={() => openModal("basket")}
                     refresh={refresh}
+                    activate={setActivation}
                   />
                 </Suspense>
               )}
@@ -937,13 +935,6 @@ export function Workspace({ view }: { view: View }) {
                         <span /> Monitoring unavailable
                       </span>
                     )}
-                  <button
-                    className="text-button"
-                    onClick={() => openModal("settings")}
-                  >
-                    <Settings2 size={16} />
-                    Workspace settings
-                  </button>
                 </div>
               </footer>
             </div>
@@ -1294,8 +1285,15 @@ export function Workspace({ view }: { view: View }) {
                     planId: activation.id,
                     expectedRevision: planRevision(activation),
                   })
-                )
+                ) {
+                  window.dispatchEvent(
+                    new CustomEvent("oskren:plan-activated", {
+                      detail: { id: activation.id },
+                    }),
+                  );
                   setActivation(null);
+                  router.push("/plans");
+                }
               }}
             >
               {busy
@@ -1308,66 +1306,6 @@ export function Workspace({ view }: { view: View }) {
               Keep as draft
             </button>
           </div>
-        </Modal>
-      )}
-      {modal === "settings" && (
-        <Modal title="Workspace settings" onClose={() => setModal(null)}>
-          <div className="workspace-settings-actions">
-            <button className="secondary" onClick={() => openModal("source")}>
-              Market data
-            </button>
-            <button
-              className="text-button danger-text"
-              onClick={() => openModal("reset")}
-            >
-              Reset workspace to Demo
-            </button>
-          </div>
-        </Modal>
-      )}
-      {modal === "source" && state && (
-        <Modal title="Market data" error={error} onClose={() => setModal(null)}>
-          <div className="source-setting">
-            <div>
-              <h3>Live CoinGecko prices</h3>
-              <p>
-                Fresh prices drive your rules. When data is unavailable or out
-                of date, your rules wait.
-              </p>
-            </div>
-            {state.market.mode !== "live" && (
-              <button
-                className="secondary"
-                disabled={busy || hasUnsettled}
-                onClick={async () => {
-                  if (await command({ type: "setMarketMode", mode: "live" }))
-                    setModal(null);
-                }}
-              >
-                Use live prices
-              </button>
-            )}
-          </div>
-          {state.market.mode !== "live" && hasUnsettled && (
-            <p className="notice">
-              Finish or cancel your existing practice plan before switching its
-              market data.
-            </p>
-          )}
-          <dl className="source-diagnostics">
-            <div>
-              <dt>Last data update</dt>
-              <dd>{time(state.market.updatedAt)}</dd>
-            </div>
-            <div>
-              <dt>Monitoring updated</dt>
-              <dd>{time(state.worker.lastSeenAt)}</dd>
-            </div>
-            <div>
-              <dt>Rules last checked</dt>
-              <dd>{time(state.worker.lastEvaluatedAt)}</dd>
-            </div>
-          </dl>
         </Modal>
       )}
       <nav className="mobile-bottom-nav" aria-label="Main navigation">
@@ -1387,37 +1325,6 @@ export function Workspace({ view }: { view: View }) {
           </Link>
         ))}
       </nav>
-      {modal === "reset" && (
-        <Modal
-          title="Reset workspace to Demo?"
-          error={error}
-          onClose={() => setModal(null)}
-        >
-          <p>
-            This cancels all unfinished Demo and Live plans, clears the
-            connected wallet snapshot, and restores the sample portfolio in
-            Demo. History remains available. Reset does not reverse confirmed
-            swaps; any submitted transaction must be reconciled first.
-          </p>
-          <div className="form-actions">
-            <button
-              disabled={busy}
-              onClick={async () => {
-                if (await command({ type: "reset" })) {
-                  await chooseMode("paper");
-                  setModal(null);
-                  router.push("/");
-                }
-              }}
-            >
-              Reset to Demo
-            </button>
-            <button className="secondary" onClick={() => setModal(null)}>
-              Keep workspace
-            </button>
-          </div>
-        </Modal>
-      )}
     </div>
   );
 }

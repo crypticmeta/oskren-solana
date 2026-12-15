@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import Decimal from "decimal.js";
 import { z } from "zod";
@@ -47,6 +48,7 @@ const requestSchema = z.discriminatedUnion("type", [
   z
     .object({
       type: z.literal("create"),
+      id: idSchema.optional(),
       definition: automationDefinitionSchema,
       executionMode: z.enum(["paper", "wallet"]),
     })
@@ -135,6 +137,25 @@ export async function automationCommand(owner: string, input: unknown) {
   const command = requestSchema.parse(input);
   await lockedState(owner, async (state, db) => {
     if (command.type === "create") {
+      if (command.id) {
+        const existing = await db.query(
+          `SELECT * FROM ${table("automation_strategies")} WHERE id=$1 AND account_id=$2 FOR UPDATE`,
+          [command.id, owner],
+        );
+        if (existing.rowCount) {
+          const saved = asAutomation(existing.rows[0]);
+          if (
+            saved.runtime.status === "draft" &&
+            saved.executionMode === command.executionMode &&
+            isDeepStrictEqual(saved.definition, command.definition)
+          )
+            return;
+          throw new AppError(
+            409,
+            "This draft changed. Refresh before trying again.",
+          );
+        }
+      }
       const count = await db.query(
         `SELECT count(*)::integer AS total FROM ${table("automation_strategies")} WHERE account_id=$1`,
         [owner],
@@ -143,9 +164,9 @@ export async function automationCommand(owner: string, input: unknown) {
         throw new AppError(409, "This account already has 200 strategies.");
       await validateDefinition(state, command.definition, db);
       state.hasAutomations = true;
-      const id = randomUUID();
-      await db.query(
-        `INSERT INTO ${table("automation_strategies")}(id,account_id,definition,runtime,execution_mode) VALUES($1,$2,$3,$4,$5)`,
+      const id = command.id ?? randomUUID();
+      const inserted = await db.query(
+        `INSERT INTO ${table("automation_strategies")}(id,account_id,definition,runtime,execution_mode) VALUES($1,$2,$3,$4,$5) ON CONFLICT(id) DO NOTHING RETURNING id`,
         [
           id,
           owner,
@@ -154,6 +175,11 @@ export async function automationCommand(owner: string, input: unknown) {
           command.executionMode,
         ],
       );
+      if (!inserted.rowCount)
+        throw new AppError(
+          409,
+          "This draft identifier is unavailable. Start a new draft.",
+        );
       await log(
         db,
         owner,
@@ -169,7 +195,11 @@ export async function automationCommand(owner: string, input: unknown) {
     );
     if (!selected.rowCount) throw new AppError(404, "Strategy not found.");
     const strategy = asAutomation(selected.rows[0]);
-    if (strategy.revision !== command.revision)
+    const replayedUpdate =
+      command.type === "update" &&
+      strategy.revision === command.revision + 1 &&
+      isDeepStrictEqual(strategy.definition, command.definition);
+    if (strategy.revision !== command.revision && !replayedUpdate)
       throw new AppError(
         409,
         "This strategy changed. Refresh before trying again.",
@@ -190,6 +220,7 @@ export async function automationCommand(owner: string, input: unknown) {
           409,
           "This strategy already has a prepared vault permission. Create a new draft to change it; the existing vault can still be revoked or withdrawn.",
         );
+      if (replayedUpdate) return;
       await validateDefinition(state, command.definition, db);
       await db.query(
         `UPDATE ${table("automation_strategies")} SET definition=$2,revision=revision+1,updated_at=now() WHERE id=$1`,

@@ -1,4 +1,5 @@
 import Decimal from "decimal.js";
+import { formatDecimalNumber } from "@/core/money";
 import type { Asset, Prices, PriceObservation } from "@/core/types";
 
 export function isPriceFresh(
@@ -29,13 +30,10 @@ export function number(
   value: string | number,
   maximumFractionDigits = 6,
 ): string {
-  const parsed = Number(value);
-  return Number.isFinite(parsed)
-    ? new Intl.NumberFormat("en-US", { maximumFractionDigits }).format(parsed)
-    : "—";
+  return formatDecimalNumber(value, maximumFractionDigits);
 }
 
-export { money } from "@/core/money";
+export { money, editablePrice } from "@/core/money";
 
 export function assetValue(
   asset: Asset,

@@ -232,21 +232,11 @@ function formatTokenAmount(
 ): string | null {
   if (!atomic || !/^\d+$/.test(atomic) || BigInt(atomic) === 0n) return null;
   try {
-    const value = quantity(atomic, decimals);
-    const numeric = Number(value);
-    if (!Number.isFinite(numeric)) return null;
-    return numeric > 0 && numeric < 0.000001 ? "<0.000001" : number(value, 6);
+    return number(quantity(atomic, decimals), 6);
   } catch {
     return null;
   }
 }
-const compactUsd = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-  notation: "compact",
-  maximumFractionDigits: 1,
-});
-
 export function TokenMintAddress({ mint }: { mint: string }) {
   const [feedback, setFeedback] = useState("");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -749,9 +739,7 @@ export function TokenPicker({
                             <span>{tokenIdentityNote(token)}</span>
                           )}
                           {finite(token.marketCapUsd) ? (
-                            <span>
-                              Cap {compactUsd.format(token.marketCapUsd)}
-                            </span>
+                            <span>Cap {money(token.marketCapUsd)}</span>
                           ) : finite(token.marketCapRank) ? (
                             <span>Rank #{number(token.marketCapRank, 0)}</span>
                           ) : null}

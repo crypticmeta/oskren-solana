@@ -376,7 +376,7 @@ export function PlansView({
       {!state.plans.length ? (
         <section className="panel empty-state">
           <Layers size={32} />
-          <h2>Your first plan starts with a signal</h2>
+          <h2>No saved rules yet</h2>
           <p>Set a price condition, then choose what to buy or sell.</p>
           <Link href="/rules" className="button">
             Build a rule
@@ -530,6 +530,7 @@ export function PlansView({
                                       allocation.saleAtomic,
                                       entry ? 6 : target.decimals,
                                     ),
+                                    entry ? 6 : target.decimals,
                                   )}{" "}
                                   {entry
                                     ? `USDC to buy ${target.symbol}`
@@ -746,7 +747,7 @@ export function ActivityView({
       {!state.runs.length && !state.activity.length && (
         <section className="panel empty-state">
           <Clock size={32} />
-          <h2>A clear record of every decision</h2>
+          <h2>No rule activity yet</h2>
           <p>Activate a rule to follow its condition and trade results.</p>
           <Link href="/rules" className="button">
             Build a rule

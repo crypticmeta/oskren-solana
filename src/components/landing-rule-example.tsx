@@ -246,7 +246,7 @@ export function LandingRuleExample({
           Real market data. Simulated Demo trades.
         </p>
         <p className="landing-live-note">
-          Live is experimental. You review and approve every real swap.
+          Live beta: funded trading has not yet been verified.
         </p>
       </div>
       <div className="landing-product-stage">

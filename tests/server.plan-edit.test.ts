@@ -112,6 +112,37 @@ describe.skipIf(!process.env.DATABASE_URL)(
       await pool.end();
     });
 
+    it("replays autosave creation and updates without duplicate drafts or revision bumps", async () => {
+      const session = await getSession(
+        new Request("http://localhost:3000/api/state"),
+      );
+      const draftId = randomUUID();
+      const request = {
+        type: "createFlowPlan",
+        draftId,
+        flow: graph(),
+        executionMode: "paper",
+      };
+      await command(session.id, request);
+      const before = await snapshot(session.id);
+      await command(session.id, request);
+      expect(await snapshot(session.id)).toEqual(before);
+      await command(session.id, update(draftId));
+      const updated = await snapshot(session.id);
+      await command(session.id, update(draftId));
+      expect(await snapshot(session.id)).toEqual(updated);
+      await rejectUnchanged(
+        session.id,
+        { ...request, flow: graph("3") },
+        "This draft changed",
+      );
+      await rejectUnchanged(
+        session.id,
+        update(draftId, 0, graph("3")),
+        "changed",
+      );
+    });
+
     it.each(["paper", "wallet"] as const)(
       "updates the same %s draft without changing its identity or mode",
       async (mode) => {
@@ -195,7 +226,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect((await readState(owner.sessionId)).plans[0].revision).toBe(1);
       await rejectUnchanged(
         owner.sessionId,
-        update(owner.planId),
+        update(owner.planId, 0, graph("4")),
         "changed in another tab",
       );
     });

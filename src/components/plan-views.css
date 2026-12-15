@@ -339,8 +339,7 @@
   flex-shrink: 0;
 }
 .record-search:focus-within {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
+  border-color: var(--primary);
 }
 .record-search input[type="search"] {
   width: 100%;
@@ -444,8 +443,8 @@
   background: var(--surface-raised);
 }
 .record-summary:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: -3px;
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--focus-ring);
   border-radius: 8px;
 }
 .record-summary > .section-heading {

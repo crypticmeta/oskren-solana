@@ -25,8 +25,8 @@ A public landing page introduces the product; the app contains Portfolio, Rules,
 - Live is experimental and has not been tested end to end with a funded wallet. Legacy visual graph plans retain per-swap approval. New persistent strategies support owner-authorised vault execution when the program and operator are configured; login never grants trading permission.
 - A new strategy chooses a single Buy, a single Sell, or optional DCA. Conditions control activation, installments, pause/resume, stop and separate position exits. Repetition is explicit and budgeted. Signal assets and trade targets are independent.
 - Accounts, strategies and history persist without scheduled expiry. Browser credentials rotate and can be revoked separately. Execution never depends on an open browser or cookie lifetime.
-- Missing or stale data blocks affected evaluations. Do not imply guaranteed fills or that the new vault has been deployed, audited or tested with real funds.
-- Preserve light/dark themes, mobile navigation, accessibility, reduced motion and clear recovery states.
+- Missing or stale data blocks affected evaluations. Do not imply guaranteed fills or verified funded execution. The vault deployment is verified in docs/strategy-vault-mainnet-deployment-2026-12-15.md; the engineering review is not independent security certification.
+- Preserve light/dark themes, mobile navigation, accessibility, reduced motion and clear recovery states. The Visual editor is the default; Automations remains available. Changes save automatically, and activation always requires an explicit review. Workspace settings are removed.
 - Public deployment and social posts require separate user authorization.
 
 ## Brand Commitments

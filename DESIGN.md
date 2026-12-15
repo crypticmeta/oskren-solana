@@ -59,7 +59,7 @@ Demo uses live market observations with simulated execution in the actual produc
 
 ## Persistent Actions extension
 
-Rules begins with Actions: single Buy, single Sell, or optional DCA. Visual graph editing remains one click away and existing graph edit/share links open the graph. Reuse the current native fields, segmented choice and custom-chevron disclosures. Show essential action/amount/start settings first and disclose lifecycle, repetition, expiry and execution bounds. No expiry is the default. New behaviour extends the established palette, type, spacing and modes.
+Rules opens the Visual editor by default. Automations is the optional alternative for a single Buy, single Sell, or DCA. Existing graph edit/share links continue to open the visual editor. Every change is retained automatically; complete drafts sync to the server, and Activate waits for the latest saved version before opening explicit review. Editing never activates a plan or grants spending authority. Reuse the current native fields, segmented choice and custom-chevron disclosures. Show essential action/amount/start settings first and disclose lifecycle, repetition, expiry and execution bounds. No expiry is the default. New behaviour extends the established palette, type, spacing and modes.
 
 Plans and Activity combine persistent strategies with existing graph records, using one page heading and avoiding contradictory first-use states. Strategy rows show actual mode, allocation, lifetime, next scheduled action, status and blocking reason. Pause, resume, stop, separate position exits, owner authorisation, revocation and withdrawals have distinct labels and review states. No duplicate connect-wallet control.
 
@@ -70,3 +70,13 @@ Check every route plus editor/token/wallet/modals at mobile, intermediate and de
 ## Finish review — 10 December 2026
 
 Implemented replacement design across all five routes. Full test suite564/564, TypeScript and production build passed. Independent integration polish checked30 route/viewport/theme cases (5routes×1440/768/390×light/dark); root checked20 real production-preview cases including320px. No document overflow or pageerrors in those sweeps. Populated connected-wallet/record layouts used visibly labeled browser-only fixtures; real Demo draft save, edit, reload and persistence were verified against local PostgreSQL. Dark graph-specificity drift found during polish was fixed and verified in the final build. Local only; no deployment, activation or wallet signing. Core text/button/control contrast pairs were calculated; comprehensive accessibility conformance and physical touch remain outside this verification.
+
+## Final UI refinement — 15 December 2026
+
+Preserve the incumbent palette, Geist typography, exact orca, semantic action colors and familiar navigation. Workspace settings and its source/reset dialogs are removed. Keyboard focus uses a restrained shared ring, while pointer focus avoids oversized outlines. Condition testing is an inline preview with reversible slide/reveal motion, live simulated action feedback, a current-price reset and reduced-motion support. It never changes the saved condition or places a trade. Drafts distinguish device recovery, server saving, acknowledged saves and sync failures. Existing activated automations expose a read-only summary rather than an editable Activate form.
+
+Traffic and journey analytics use anonymous Mixpanel events with production/development labels. No form values, wallet addresses, balances, signed data, full URLs or replay recordings are collected. Do not label analytics clicks as confirmed trading outcomes.
+
+## Number formatting
+
+Use Decimal arithmetic for display rounding, retaining decimal strings beyond JavaScript integer precision. USD valuations use two decimals and HALF_UP rounding; unit prices below one dollar retain four significant digits, with a clear cutoff for values below twelve decimal places. Token allocations and signing reviews retain each mint’s exact decimals; USDC allocations retain up to six decimals. Provider-price autofills are formatted once as plain editable values. Never reformat while typing, round atomic payloads, or turn tiny nonzero holdings into a displayed zero.

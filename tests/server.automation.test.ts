@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { randomUUID } from "node:crypto";
 import {
   afterAll,
   beforeAll,
@@ -93,6 +94,43 @@ describe.skipIf(!process.env.DATABASE_URL)(
         `TRUNCATE ${table("automation_events")},${table("automation_intents")},${table("automation_strategies")},${table("automation_price_history")} RESTART IDENTITY CASCADE`,
       );
       await publishMarketSnapshot(prices());
+    });
+
+    it("replays draft autosaves without duplicates and rejects identifier collisions across owners", async () => {
+      const account = await owner(),
+        stranger = await owner(),
+        id = randomUUID();
+      const definition = {
+        name: "Autosave",
+        action: { type: "buy", assetId: target, amountAtomic: "10000000" },
+      };
+      const request = {
+        type: "create",
+        id,
+        definition,
+        executionMode: "paper",
+      };
+      await automationCommand(account, request);
+      const before = await listAutomations(account);
+      await automationCommand(account, request);
+      expect(await listAutomations(account)).toEqual(before);
+      await expect(automationCommand(stranger, request)).rejects.toMatchObject({
+        status: 409,
+      });
+      expect((await listAutomations(stranger)).strategies).toHaveLength(0);
+      const update = {
+        type: "update",
+        id,
+        revision: 0,
+        definition: { ...definition, name: "Edited" },
+      };
+      await automationCommand(account, update);
+      const after = await listAutomations(account);
+      await automationCommand(account, update);
+      expect(await listAutomations(account)).toEqual(after);
+      await expect(
+        automationCommand(account, { ...update, definition }),
+      ).rejects.toMatchObject({ status: 409 });
     });
 
     it.each(["pause", "stop", "exit"] as const)(

@@ -88,14 +88,54 @@ button:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }
-button:focus-visible,
-a:focus-visible,
-input:focus-visible,
-select:focus-visible,
-summary:focus-visible {
-  outline: 3px solid var(--focus-ring);
-  outline-offset: 3px;
+/* Pointer interactions stay quiet; keyboard focus remains easy to follow. */
+:root
+  :is(
+    button,
+    a,
+    input,
+    select,
+    textarea,
+    summary,
+    [tabindex]:not([tabindex="-1"])
+  ):focus:not(:focus-visible) {
+  outline: none;
 }
+:root
+  :is(
+    button,
+    a,
+    input,
+    select,
+    textarea,
+    summary,
+    [tabindex]:not([tabindex="-1"])
+  ):focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 3px var(--focus-ring);
+}
+:root :is(input, select, textarea):focus-visible {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus-ring) 14%, transparent);
+}
+@media (forced-colors: active) {
+  :root
+    :is(
+      button,
+      a,
+      input,
+      select,
+      textarea,
+      summary,
+      [tabindex]:not([tabindex="-1"])
+    ):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
 .secondary {
   background: var(--surface);
   color: var(--ink);
@@ -204,4 +244,9 @@ textarea {
 }
 a {
   text-underline-offset: 0.2em;
+}
+
+:root [tabindex="-1"]:focus {
+  outline: none;
+  box-shadow: none;
 }

@@ -4,7 +4,7 @@ The hosted application is [app.oskren.space](https://app.oskren.space), with the
 
 For development, follow the [README](../README.md). The repository does not contain hosted credentials, database backups or private release records. Publishing this repository does not deploy changes to the hosted app.
 
-Persistent strategies and vault execution are documented in [unattended automation](unattended-automation.md). Its Solana program is a separate deployment artifact. Keep `AUTOMATION_ENABLED=false` until the deployed program, operator delegate and owner-funded execution have been verified. The optional `compose.automation.yml` overlay mounts the delegate's protected key file only into the worker; set its public `AUTOMATION_EXECUTOR_ADDRESS` for both worker and web. The web service does not need the signing file. Build targets and generated deployment keypairs are excluded from Docker context and Git.
+Persistent strategies and vault execution are documented in [unattended automation](unattended-automation.md). Its Solana program is a separate deployment artifact; the [hosted mainnet deployment](strategy-vault-mainnet-deployment-2026-12-15.md) has been verified. Keep `AUTOMATION_ENABLED=false` until the deployed program, operator delegate and owner-funded execution have been verified. The optional `compose.automation.yml` overlay mounts the delegate's protected key file only into the worker; set its public `AUTOMATION_EXECUTOR_ADDRESS` for both worker and web. The web service does not need the signing file. Build targets and generated deployment keypairs are excluded from Docker context and Git.
 
 ## Production services
 

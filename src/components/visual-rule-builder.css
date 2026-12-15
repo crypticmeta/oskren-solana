@@ -103,8 +103,10 @@
   border-radius: 12px;
 }
 .flow-region .react-flow__node:focus-visible {
-  outline: 3px solid var(--focus-ring);
-  outline-offset: 5px;
+  outline: none;
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 3px var(--focus-ring);
 }
 .flow-card {
   --node-accent: var(--flow-condition);
@@ -183,8 +185,8 @@
   color: var(--ink);
 }
 :root .visual-editor .flow-card .flow-value:focus-visible {
-  outline: 2px solid var(--node-accent);
-  outline-offset: 2px;
+  outline: none;
+  box-shadow: 0 0 0 1px var(--node-accent);
 }
 .flow-value > span:last-child {
   min-width: 0;

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { ASSETS } from "../src/core/registry";
 import {
   automationDefinitionFromDraft,
+  automationAmountLabel,
+  automationDefinitionFingerprint,
   automationDraftFromDefinition,
   automationHumanToAtomic,
   createAutomationFormDraft,
@@ -204,5 +206,41 @@ describe("automation form serialisation", () => {
     expect(() =>
       automationDefinitionFromDraft({ ...draft(), assetId: "bitcoin" }, state),
     ).toThrow("supported Solana");
+  });
+  it("keeps JSONB-reordered definitions clean while detecting changed trading settings", () => {
+    const source = draft();
+    source.groups.start.enabled = true;
+    source.groups.start.conditions[0].threshold = "200";
+    const definition = automationDefinitionFromDraft(source, state);
+    function reorder(value: unknown): unknown {
+      if (Array.isArray(value)) return value.map(reorder);
+      if (value && typeof value === "object")
+        return Object.fromEntries(
+          Object.entries(value)
+            .reverse()
+            .map(([key, item]) => [key, reorder(item)]),
+        );
+      return value;
+    }
+    const fromDatabase = reorder(definition);
+    expect(JSON.stringify(fromDatabase)).not.toBe(JSON.stringify(definition));
+    expect(automationDefinitionFingerprint(fromDatabase)).toBe(
+      automationDefinitionFingerprint(definition),
+    );
+    expect(
+      automationDefinitionFingerprint(
+        automationDefinitionFromDraft({ ...source, amount: "26" }, state),
+      ),
+    ).not.toBe(automationDefinitionFingerprint(definition));
+  });
+  it("keeps owner-review token amounts exact across mint decimal scales", () => {
+    expect(automationAmountLabel("1", 18)).toBe("0.000000000000000001");
+    expect(automationAmountLabel("18446744073709551615", 0)).toBe(
+      "18,446,744,073,709,551,615",
+    );
+    expect(automationAmountLabel("123456789123456789", 18)).toBe(
+      "0.123456789123456789",
+    );
+    expect(automationAmountLabel("1234567123456", 6)).toBe("1,234,567.123456");
   });
 });

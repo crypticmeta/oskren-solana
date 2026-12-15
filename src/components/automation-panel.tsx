@@ -9,6 +9,9 @@ import {
   type FormEvent,
 } from "react";
 import Decimal from "decimal.js";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { track, type AnalyticsEvent } from "@/client/analytics";
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -36,12 +39,19 @@ import {
   subscribeWallets,
   type WalletDescriptor,
 } from "@/client/wallet";
-import { shortAddress, time } from "@/client/format";
+import { number, shortAddress, time } from "@/client/format";
+import { usdcAmount } from "@/core/money";
 import { SegmentedChoice } from "./ui/segmented-choice";
 import { Modal } from "./modal";
 import "./automation-panel.css";
 
 const Exact = Decimal.clone({ precision: 100, rounding: Decimal.ROUND_DOWN });
+
+/** Schema field order is stable even when PostgreSQL JSONB reorders object keys. */
+export function automationDefinitionFingerprint(definition: unknown): string {
+  return JSON.stringify(automationDefinitionSchema.parse(definition));
+}
+
 const slots = ["start", "runWhile", "pause", "resume", "stop", "exit"] as const;
 type ConditionSlot = (typeof slots)[number];
 type ConditionKind =
@@ -439,16 +449,14 @@ export function automationDraftFromDefinition(
   }
   return draft;
 }
-function quantity(amount: string, decimals: number): string {
-  const [integer, fraction] = new Exact(amount)
-    .div(new Exact(10).pow(decimals))
-    .toFixed()
-    .split(".");
-  return (
-    integer.replace(/\B(?=(\d{3})+(?!\d))/g, ",") +
-    (fraction ? `.${fraction}` : "")
-  );
+export function automationAmountLabel(
+  amount: string,
+  decimals: number,
+): string {
+  const human = new Exact(amount).div(new Exact(10).pow(decimals)).toFixed();
+  return decimals === 6 ? usdcAmount(human) : number(human, decimals);
 }
+
 function actionSummary(
   definition: AutomationDefinition,
   state: AppState,
@@ -457,7 +465,7 @@ function actionSummary(
   const asset = state.assets.find((item) => item.id === action.assetId);
   const direction = action.type === "dca" ? action.direction : action.type;
   const unit = direction === "buy" ? "USDC" : asset?.symbol || "tokens";
-  const amount = quantity(
+  const amount = automationAmountLabel(
     action.type === "dca" ? action.installmentAtomic : action.amountAtomic,
     direction === "buy" ? 6 : (asset?.decimals ?? 0),
   );
@@ -477,7 +485,7 @@ function budgetSummary(
         action.type === "dca" ? action.budgetAtomic : action.amountAtomic,
       ) * BigInt(definition.repeat?.maxCycles ?? 1)
     ).toString();
-  return `${quantity(total, direction === "buy" ? 6 : (asset?.decimals ?? 0))} ${direction === "buy" ? "USDC" : asset?.symbol || "tokens"}`;
+  return `${automationAmountLabel(total, direction === "buy" ? 6 : (asset?.decimals ?? 0))} ${direction === "buy" ? "USDC" : asset?.symbol || "tokens"}`;
 }
 
 function ConditionEditor({
@@ -708,10 +716,26 @@ export function AutomationPanel({
   view: "builder" | "plans" | "activity";
   refresh: () => Promise<unknown>;
 }) {
+  const router = useRouter();
   const [data, setData] = useState<AutomationList | null>(null);
   const [draft, setDraft] = useState(() => createAutomationFormDraft(state));
   const [editing, setEditing] = useState<StrategyRecord | null>(null);
   const [pending, setPending] = useState("");
+  const [saveStatus, setSaveStatus] = useState("Changes save automatically");
+  const [draftReady, setDraftReady] = useState(false);
+  const [activationReview, setActivationReview] =
+    useState<StrategyRecord | null>(null);
+  const reportedVaultConfirmations = useRef(new Set<string>());
+  const draftId = useRef("");
+  const expectedRevision = useRef<number | null>(null);
+  const [saveConflict, setSaveConflict] = useState(false);
+  const savedDefinition = useRef("");
+  const saveFlight = useRef<Promise<StrategyRecord | null> | null>(null);
+  const currentData = useRef(data);
+  currentData.current = data;
+  const currentDraft = useRef(draft);
+  currentDraft.current = draft;
+  const draftKey = `oskren:automation-draft:v1:${state.ownerId}:${executionMode}`;
   const [error, setError] = useState("");
   const [loadError, setLoadError] = useState("");
   const [notice, setNotice] = useState("");
@@ -750,6 +774,26 @@ export function AutomationPanel({
         signal: AbortSignal.timeout(10000),
       });
       if (alive.current && current === revision.current && !mutation.current) {
+        for (const request of next.vaultRequests ?? []) {
+          const prior = currentData.current?.vaultRequests?.find(
+            (item) => item.id === request.id,
+          );
+          const strategy = next.strategies.find(
+            (item) => item.id === request.strategy_id,
+          );
+          if (
+            prior &&
+            prior.status !== "confirmed" &&
+            request.status === "confirmed" &&
+            strategy
+          )
+            trackVaultConfirmation(
+              request.id,
+              request.summary.operation,
+              strategy,
+            );
+        }
+        currentData.current = next;
         setData(next);
         setLoadError("");
       }
@@ -790,6 +834,27 @@ export function AutomationPanel({
       groups: { ...current.groups, [slot]: group },
     }));
   }
+  function trackVaultConfirmation(
+    requestId: string,
+    operation: VaultPreparation["summary"]["operation"],
+    strategy: StrategyRecord,
+  ) {
+    if (
+      operation === "initialize" ||
+      reportedVaultConfirmations.current.has(requestId)
+    )
+      return;
+    reportedVaultConfirmations.current.add(requestId);
+    track(
+      operation === "revoke" ? "strategy_revoked" : "withdrawal_confirmed",
+      {
+        mode: "live",
+        editor: "actions",
+        action: strategy.definition.action.type,
+        outcome: "confirmed",
+      },
+    );
+  }
   async function command(
     body: Record<string, unknown>,
     key: string,
@@ -806,7 +871,27 @@ export function AutomationPanel({
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(20000),
       });
+      const updated = next.strategies.find((item) => item.id === body.id);
+      const outcomes: Record<
+        string,
+        { event: AnalyticsEvent; statuses: string[] }
+      > = {
+        arm: { event: "strategy_armed", statuses: ["armed", "running"] },
+        pause: { event: "strategy_paused", statuses: ["paused"] },
+        resume: { event: "strategy_resumed", statuses: ["armed", "running"] },
+        stop: { event: "strategy_stopped", statuses: ["stopped"] },
+      };
+      const success =
+        typeof body.type === "string" ? outcomes[body.type] : undefined;
+      if (updated && success?.statuses.includes(updated.runtime.status))
+        track(success.event, {
+          mode: updated.executionMode === "wallet" ? "live" : "demo",
+          editor: "actions",
+          action: updated.definition.action.type,
+          outcome: "confirmed",
+        });
       if (alive.current) {
+        currentData.current = next;
         setData(next);
         await refresh().catch(() =>
           setLoadError(
@@ -828,33 +913,218 @@ export function AutomationPanel({
       if (alive.current) setPending("");
     }
   }
+  useEffect(() => {
+    if (view !== "builder") return;
+    setDraftReady(false);
+    savedDefinition.current = "";
+    expectedRevision.current = null;
+    setSaveConflict(false);
+    setEditing(null);
+    setActivationReview(null);
+    let recovered = createAutomationFormDraft(state);
+    draftId.current = crypto.randomUUID();
+    try {
+      const stored = JSON.parse(localStorage.getItem(draftKey) || "null");
+      if (
+        stored &&
+        typeof stored.id === "string" &&
+        /^[0-9a-f-]{36}$/i.test(stored.id) &&
+        stored.draft
+      ) {
+        const candidate = stored.draft;
+        const shape = createAutomationFormDraft(state);
+        const fieldsValid = Object.entries(shape).every(
+          ([key, value]) =>
+            key === "groups" || typeof candidate[key] === typeof value,
+        );
+        const groupsValid = slots.every((slot) => {
+          const group = candidate.groups?.[slot];
+          return (
+            group &&
+            typeof group.enabled === "boolean" &&
+            ["and", "or"].includes(group.join) &&
+            Array.isArray(group.conditions) &&
+            group.conditions.length > 0 &&
+            group.conditions.length <= 5 &&
+            group.conditions.every(
+              (condition: unknown) =>
+                condition &&
+                typeof condition === "object" &&
+                Object.entries(freshCondition(shape.assetId)).every(
+                  ([key, value]) =>
+                    typeof (condition as Record<string, unknown>)[key] ===
+                    typeof value,
+                ),
+            )
+          );
+        });
+        if (
+          fieldsValid &&
+          groupsValid &&
+          ["buy", "sell", "dca"].includes(candidate.kind) &&
+          ["buy", "sell"].includes(candidate.direction)
+        ) {
+          recovered = candidate;
+          draftId.current = stored.id;
+          expectedRevision.current = Number.isSafeInteger(stored.revision)
+            ? stored.revision
+            : null;
+        }
+      }
+    } catch {
+      /* A blocked or malformed browser store must not prevent editing. */
+    }
+    setDraft(recovered);
+    setDraftReady(true);
+    setSaveStatus("Changes save automatically");
+  }, [draftKey, view]);
+
+  useEffect(() => {
+    if (!draftReady || view !== "builder") return;
+    try {
+      localStorage.setItem(
+        draftKey,
+        JSON.stringify({
+          id: draftId.current,
+          revision: expectedRevision.current,
+          draft,
+        }),
+      );
+      setSaveStatus("Saved on this device");
+    } catch {
+      setSaveStatus(
+        "Browser storage unavailable. Keep this tab open until saved.",
+      );
+    }
+    const timer = window.setTimeout(() => void persistDraft(), 700);
+    return () => window.clearTimeout(timer);
+  }, [draft, draftReady, draftKey, view]);
+
+  async function persistDraft(): Promise<StrategyRecord | null> {
+    while (saveFlight.current) await saveFlight.current;
+    if (!draftReady || mutation.current || saveConflict) return null;
+    let definition: AutomationDefinition;
+    try {
+      definition = automationDefinitionFromDraft(currentDraft.current, state);
+    } catch {
+      return null;
+    }
+    const encoded = automationDefinitionFingerprint(definition);
+    const existing = currentData.current?.strategies.find(
+      (item) => item.id === draftId.current,
+    );
+    if (
+      existing &&
+      (savedDefinition.current === encoded ||
+        automationDefinitionFingerprint(existing.definition) === encoded)
+    ) {
+      setSaveStatus("All changes saved");
+      return existing;
+    }
+    if (
+      existing &&
+      expectedRevision.current !== null &&
+      existing.revision !== expectedRevision.current
+    ) {
+      setSaveConflict(true);
+      setSaveStatus(
+        "Changed in another tab. Your edits are kept here; load the saved version or start a new automation.",
+      );
+      return null;
+    }
+    if (existing && existing.runtime.status !== "draft") {
+      setSaveStatus(
+        "This automation is already activated. Create a new draft to change it.",
+      );
+      return null;
+    }
+    const id = draftId.current;
+    mutation.current = true;
+    ++revision.current;
+    setSaveStatus("Saving…");
+    const work = (async () => {
+      try {
+        const next = await jsonRequest<AutomationList>("/api/automations", {
+          method: "POST",
+          body: JSON.stringify(
+            existing
+              ? { type: "update", id, revision: existing.revision, definition }
+              : { type: "create", id, definition, executionMode },
+          ),
+          signal: AbortSignal.timeout(20000),
+        });
+        const saved = next.strategies.find((item) => item.id === id);
+        if (!saved)
+          throw new Error(
+            "Saved automation could not be found. Refresh and retry.",
+          );
+        if (alive.current && draftId.current === id) {
+          track("strategy_saved", {
+            mode: executionMode === "wallet" ? "live" : "demo",
+            editor: "actions",
+            action: saved.definition.action.type,
+            outcome: "confirmed",
+          });
+          currentData.current = next;
+          setData(next);
+          setEditing(saved);
+          savedDefinition.current = encoded;
+          expectedRevision.current = saved.revision;
+          let latestMatches = false;
+          try {
+            latestMatches =
+              automationDefinitionFingerprint(
+                automationDefinitionFromDraft(currentDraft.current, state),
+              ) === encoded;
+          } catch {
+            /* Incomplete edits remain recoverable locally. */
+          }
+          setSaveStatus(
+            latestMatches ? "All changes saved" : "Saved on this device",
+          );
+          try {
+            localStorage.setItem(
+              draftKey,
+              JSON.stringify({
+                id,
+                revision: saved.revision,
+                draft: currentDraft.current,
+              }),
+            );
+          } catch {
+            /* Server copy remains saved. */
+          }
+        }
+        return alive.current && draftId.current === id ? saved : null;
+      } catch (cause) {
+        if (alive.current && draftId.current === id)
+          setSaveStatus(
+            cause instanceof Error
+              ? `Not synced: ${cause.message}`
+              : "Not synced. Your changes remain on this device.",
+          );
+        return null;
+      } finally {
+        mutation.current = false;
+        saveFlight.current = null;
+      }
+    })();
+    saveFlight.current = work;
+    return work;
+  }
+
   async function save(event: FormEvent) {
     event.preventDefault();
     try {
-      const definition = automationDefinitionFromDraft(draft, state);
-      if (
-        await command(
-          editing
-            ? {
-                type: "update",
-                id: editing.id,
-                revision: editing.revision,
-                definition,
-              }
-            : { type: "create", definition, executionMode },
-          "save",
-        )
-      ) {
-        setNotice(
-          editing
-            ? "Draft updated. Review its settings before arming."
-            : executionMode === "wallet"
-              ? "Draft saved. Review its settings below, then authorise and arm it when ready."
-              : "Draft saved. Review its settings below, then arm it when ready.",
+      automationDefinitionFromDraft(draft, state);
+      const saved = await persistDraft();
+      if (saved) {
+        setError("");
+        setActivationReview(saved);
+      } else
+        setError(
+          "Your latest changes could not be synced. Check the save status and retry Activate.",
         );
-        setDraft(createAutomationFormDraft(state));
-        setEditing(null);
-      } else window.setTimeout(() => errorRef.current?.focus(), 0);
     } catch (cause) {
       setError(
         cause instanceof Error
@@ -947,17 +1217,23 @@ export function AutomationPanel({
           signal: AbortSignal.timeout(20000),
         },
       );
+      if (result.status === "confirmed")
+        trackVaultConfirmation(
+          current.prepared.requestId,
+          current.prepared.summary.operation,
+          current.strategy,
+        );
       setSetup(null);
       setNotice(
         current.prepared.summary.operation === "initialize"
           ? result.status === "confirmed"
-            ? "Vault authorisation confirmed. You can now arm this strategy."
-            : "Vault authorisation submitted. Wait for confirmation, then arm the strategy. It has not started trading."
+            ? "Vault authorisation confirmed. You can now activate this strategy."
+            : "Vault authorisation submitted. Wait for confirmation, then activate the strategy. It has not started trading."
           : `${current.prepared.summary.operation === "revoke" ? "Permission revocation" : "Vault withdrawal"} ${result.status === "confirmed" ? "confirmed" : "submitted; wait for chain confirmation"}.`,
       );
       await refresh().catch(() =>
         setLoadError(
-          "The authorisation was submitted, but the workspace could not refresh. Check its confirmation before arming.",
+          "The authorisation was submitted, but the workspace could not refresh. Check its confirmation before activation.",
         ),
       );
     } catch (cause) {
@@ -973,6 +1249,22 @@ export function AutomationPanel({
     }
   }
   const records = data?.strategies ?? [];
+  const savedEditorStrategy = records.find(
+    (item) => item.id === draftId.current,
+  );
+  const editorLocked =
+    !!savedEditorStrategy && savedEditorStrategy.runtime.status !== "draft";
+  function newAutomation() {
+    setEditing(null);
+    draftId.current = crypto.randomUUID();
+    savedDefinition.current = "";
+    expectedRevision.current = null;
+    setSaveConflict(false);
+    setDraft(createAutomationFormDraft(state));
+    setError("");
+    setNotice("");
+    setSaveStatus("Changes save automatically");
+  }
   const vaultRequests = new Map<
     string,
     NonNullable<AutomationList["vaultRequests"]>[number]
@@ -982,6 +1274,14 @@ export function AutomationPanel({
   ))
     if (!vaultRequests.has(request.strategy_id))
       vaultRequests.set(request.strategy_id, request);
+  const needsVaultReview =
+    activationReview?.executionMode === "wallet" &&
+    !data?.vaultRequests?.some(
+      (request) =>
+        request.strategy_id === activationReview.id &&
+        request.summary.operation === "initialize" &&
+        request.status === "confirmed",
+    );
   const modeLabel = executionMode === "wallet" ? "Live" : "Demo";
   const Heading = view === "builder" ? "h2" : "h1";
 
@@ -991,15 +1291,17 @@ export function AutomationPanel({
         <div>
           <Heading id={`${formId}-title`}>
             {view === "builder"
-              ? "Persistent automation"
+              ? "Automations"
               : view === "activity"
                 ? "Activity"
                 : "Plans"}
           </Heading>
           <p>
             {view === "builder"
-              ? "Choose a single trade or optional DCA. Conditions and schedules run on the server."
-              : "Strategies and history remain available independently of your browser session."}
+              ? "Set up a single trade or DCA with your own conditions and schedule."
+              : view === "activity"
+                ? "Trade results and updates from your automations."
+                : "Review your automations, schedules and trading limits."}
           </p>
         </div>
         <button
@@ -1007,7 +1309,7 @@ export function AutomationPanel({
           className="secondary automation-refresh"
           disabled={!!pending}
           onClick={() => void load()}
-          aria-label="Refresh persistent strategies"
+          aria-label="Refresh automations"
         >
           <RefreshCw size={16} aria-hidden="true" />
         </button>
@@ -1027,7 +1329,28 @@ export function AutomationPanel({
           {notice}
         </p>
       )}
-      {view === "builder" && (
+      {view === "builder" && editorLocked && (
+        <section className="automation-empty" aria-label="Saved automation">
+          <h3>{savedEditorStrategy.definition.name}</h3>
+          <p>
+            This automation is{" "}
+            {savedEditorStrategy.runtime.status === "armed"
+              ? "waiting for its start condition"
+              : savedEditorStrategy.runtime.status.replaceAll("_", " ")}
+            . Its trading settings are locked. View its status in Plans or start
+            a new automation.
+          </p>
+          <div className="automation-record-actions">
+            <Link className="button" href="/plans">
+              View in Plans
+            </Link>
+            <button type="button" className="secondary" onClick={newAutomation}>
+              New automation
+            </button>
+          </div>
+        </section>
+      )}
+      {view === "builder" && !editorLocked && (
         <form
           className="automation-form"
           onSubmit={save}
@@ -1310,34 +1633,51 @@ export function AutomationPanel({
                 )}
               </div>
             </details>
+            <p className="automation-hint" role="status">
+              {saveStatus}
+            </p>
             <div className="automation-save-row">
               <p>
                 {modeLabel} ·{" "}
                 {executionMode === "wallet"
-                  ? "Saving grants no trading permission. Review and fund the strategy vault before arming."
+                  ? "Saving grants no trading permission. Review and fund the strategy vault before activation."
                   : "Trades are simulated using live observations. No wallet funds move."}
               </p>
               <div className="automation-save-actions">
                 <button type="submit" disabled={!!pending || !targets.length}>
-                  {pending === "save"
-                    ? "Saving draft…"
-                    : editing
-                      ? "Save draft changes"
-                      : "Save automation draft"}
+                  Activate
                 </button>
-                {editing && (
+                {saveConflict && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => {
+                      const latest = currentData.current?.strategies.find(
+                        (item) => item.id === draftId.current,
+                      );
+                      if (!latest) return;
+                      expectedRevision.current = latest.revision;
+                      savedDefinition.current = automationDefinitionFingerprint(
+                        latest.definition,
+                      );
+                      setSaveConflict(false);
+                      setDraft(
+                        automationDraftFromDefinition(latest.definition, state),
+                      );
+                      setEditing(latest);
+                    }}
+                  >
+                    Load saved version
+                  </button>
+                )}
+                {draftReady && (
                   <button
                     type="button"
                     className="secondary"
                     disabled={!!pending}
-                    onClick={() => {
-                      setEditing(null);
-                      setDraft(createAutomationFormDraft(state));
-                      setError("");
-                      setNotice("");
-                    }}
+                    onClick={newAutomation}
                   >
-                    Cancel editing
+                    New automation
                   </button>
                 )}
               </div>
@@ -1349,7 +1689,7 @@ export function AutomationPanel({
         <div className="automation-loading" role="status">
           <div />
           <div />
-          <span>Loading persistent strategies…</span>
+          <span>Loading automations…</span>
         </div>
       )}
       {data && view !== "activity" && (
@@ -1359,12 +1699,20 @@ export function AutomationPanel({
           )}
           {!records.length && (
             <div className="automation-empty">
-              <h3>No persistent strategies yet</h3>
+              <h3>No automations yet</h3>
               <p>
                 {view === "builder"
-                  ? "Save a single trade or DCA above, then review and arm it."
-                  : "Create a single trade or optional DCA in Rules. It will appear here with its schedule and controls."}
+                  ? "Choose a single trade or DCA above. Changes save automatically; Activate opens a review."
+                  : "Create a single trade or DCA to manage its schedule and limits here."}
               </p>
+              {view === "plans" && (
+                <Link
+                  className="button secondary"
+                  href="/rules?surface=actions"
+                >
+                  Create automation
+                </Link>
+              )}
             </div>
           )}
           {records.map((strategy) => (
@@ -1378,7 +1726,9 @@ export function AutomationPanel({
                   className="automation-status"
                   data-status={strategy.runtime.status}
                 >
-                  {strategy.runtime.status}
+                  {strategy.runtime.status === "armed"
+                    ? "Waiting for start"
+                    : strategy.runtime.status}
                 </span>
               </div>
               <dl className="automation-facts">
@@ -1403,7 +1753,11 @@ export function AutomationPanel({
                   </dd>
                 </div>
                 <div>
-                  <dt>Next installment</dt>
+                  <dt>
+                    {strategy.definition.action.type === "dca"
+                      ? "Next installment"
+                      : "Next trade"}
+                  </dt>
                   <dd>
                     {strategy.runtime.status === "armed"
                       ? "Waiting for start"
@@ -1480,10 +1834,17 @@ export function AutomationPanel({
                                 state,
                               ),
                             );
+                            draftId.current = strategy.id;
+                            expectedRevision.current = strategy.revision;
+                            setSaveConflict(false);
+                            savedDefinition.current =
+                              automationDefinitionFingerprint(
+                                strategy.definition,
+                              );
                             setEditing(strategy);
                             setError("");
                             setNotice(
-                              "Editing this saved draft. Save changes before arming.",
+                              "Editing this automation. Changes save automatically.",
                             );
                             window.setTimeout(
                               () =>
@@ -1526,21 +1887,27 @@ export function AutomationPanel({
                               vaultRequests.get(strategy.id)?.status || "",
                             )))
                       }
-                      onClick={() =>
-                        void command(
-                          {
-                            type: "arm",
-                            id: strategy.id,
-                            revision: strategy.revision,
-                          },
-                          `${strategy.id}:arm`,
-                        )
-                      }
+                      onClick={async () => {
+                        if (
+                          view === "builder" &&
+                          draftId.current === strategy.id
+                        ) {
+                          const latest = await persistDraft();
+                          if (latest) {
+                            setError("");
+                            setActivationReview(latest);
+                          } else
+                            setError(
+                              "Sync your latest changes before activation.",
+                            );
+                        } else {
+                          setError("");
+                          setActivationReview(strategy);
+                        }
+                      }}
                     >
                       <Play size={15} aria-hidden="true" />
-                      {pending === `${strategy.id}:arm`
-                        ? "Arming…"
-                        : "Arm strategy"}
+                      Activate
                     </button>
                   </>
                 )}
@@ -1673,7 +2040,7 @@ export function AutomationPanel({
             <div className="automation-empty">
               <h3>No automation activity yet</h3>
               <p>
-                Armed strategies record lifecycle changes and each attempted
+                Active strategies record lifecycle changes and each attempted
                 trade here.
               </p>
             </div>
@@ -1722,7 +2089,12 @@ export function AutomationPanel({
               <h3>Lifecycle history</h3>
               {data.events.map((event) => (
                 <div className="automation-event" key={String(event.id)}>
-                  <p>{event.message}</p>
+                  <p>
+                    {event.message
+                      .replace(/\barming\b/gi, "activation")
+                      .replace(/\barmed\b/gi, "activated")
+                      .replace(/\barm\b/gi, "activate")}
+                  </p>
                   <time dateTime={event.created_at}>
                     {time(event.created_at)}
                   </time>
@@ -1731,6 +2103,83 @@ export function AutomationPanel({
             </>
           )}
         </div>
+      )}
+      {activationReview && (
+        <Modal
+          title="Activate automation"
+          onClose={() => setActivationReview(null)}
+          preventClose={!!pending}
+          error={error}
+        >
+          <p className="automation-review-intro">
+            {actionSummary(activationReview.definition, state)}
+          </p>
+          <dl className="automation-review-facts">
+            <div>
+              <dt>Mode</dt>
+              <dd>
+                {activationReview.executionMode === "wallet"
+                  ? "Live · real funds"
+                  : "Demo · simulated trades"}
+              </dd>
+            </div>
+            <div>
+              <dt>Maximum allocation</dt>
+              <dd>{budgetSummary(activationReview.definition, state)}</dd>
+            </div>
+          </dl>
+          <p className="automation-hint">
+            {activationReview.executionMode === "wallet"
+              ? "Review and authorise the vault before activating real trading. Saving changes grants no trading permission."
+              : "Activation starts monitoring your conditions. Any resulting trades are simulated."}
+          </p>
+          <div className="form-actions">
+            <button
+              type="button"
+              className="secondary"
+              disabled={!!pending}
+              onClick={() => setActivationReview(null)}
+            >
+              Keep editing
+            </button>
+            <button
+              type="button"
+              disabled={
+                !!pending ||
+                (activationReview.executionMode === "wallet" &&
+                  !state.walletAddress)
+              }
+              onClick={async () => {
+                const strategy = activationReview;
+                if (needsVaultReview) {
+                  setActivationReview(null);
+                  await prepare(strategy);
+                } else if (
+                  await command(
+                    {
+                      type: "arm",
+                      id: strategy.id,
+                      revision: strategy.revision,
+                    },
+                    `${strategy.id}:arm`,
+                  )
+                ) {
+                  setActivationReview(null);
+                  setNotice("Automation activated.");
+                  router.push("/plans");
+                }
+              }}
+            >
+              {pending
+                ? "Activating…"
+                : needsVaultReview
+                  ? "Review vault authorisation"
+                  : activationReview.executionMode === "wallet"
+                    ? "Activate Live"
+                    : "Activate Demo"}
+            </button>
+          </div>
+        </Modal>
       )}
       {setup && (
         <Modal
@@ -1752,7 +2201,7 @@ export function AutomationPanel({
         >
           <p className="automation-review-intro">
             {setup.prepared.summary.operation === "initialize"
-              ? "Review this allocation before signing. After confirmation and arming, the server can trade within the vault’s permissions while your browser is closed."
+              ? "Review this allocation before signing. After confirmation and activation, the server can trade within the vault’s permissions while your browser is closed."
               : setup.prepared.summary.operation === "revoke"
                 ? "This owner-signed transaction revokes the executor’s trading permission. Previously submitted trades may settle before revocation confirms."
                 : "This owner-signed transaction returns the specified assets from your vault to your verified wallet. Trading permission must be revoked first."}
@@ -1775,12 +2224,20 @@ export function AutomationPanel({
               <dd>
                 {setup.prepared.summary.operation === "revoke"
                   ? "No funds transferred"
-                  : `${quantity(setup.prepared.summary.inputAmountAtomic, setup.prepared.summary.inputDecimals)} ${setup.prepared.summary.inputSymbol}`}
+                  : `${automationAmountLabel(setup.prepared.summary.inputAmountAtomic, setup.prepared.summary.inputDecimals)} ${setup.prepared.summary.inputSymbol}`}
               </dd>
             </div>
             <div>
               <dt>Slippage limit</dt>
-              <dd>{setup.prepared.summary.slippageBps / 100}%</dd>
+              <dd>
+                {number(
+                  new Exact(setup.prepared.summary.slippageBps)
+                    .div(100)
+                    .toFixed(),
+                  2,
+                )}
+                %
+              </dd>
             </div>
             <div>
               <dt>Permission lifetime</dt>

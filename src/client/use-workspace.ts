@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import type { AppState } from "@/core/types";
+import { track } from "./analytics";
 import type { FlowGraph } from "@/core/flow";
 import {
   runWalletRequest,
@@ -23,6 +24,7 @@ export type Command =
   | { type: "loadTokens"; assetIds: string[] }
   | {
       type: "createFlowPlan";
+      draftId?: string;
       flow: FlowGraph;
       executionMode: "paper" | "wallet";
     }
@@ -59,6 +61,7 @@ export async function jsonRequest<T>(
   path: string,
   options?: RequestInit,
 ): Promise<T> {
+  const mutating = !!options?.method && options.method !== "GET";
   const response = await fetch(path, {
     ...options,
     credentials: "same-origin",
@@ -67,9 +70,23 @@ export async function jsonRequest<T>(
       ...(options?.body ? { "Content-Type": "application/json" } : {}),
       ...options?.headers,
     },
+  }).catch((cause) => {
+    if (mutating && !options?.signal?.aborted)
+      track("app_error", { error_code: "network", outcome: "failed" });
+    throw cause;
   });
   const result = await response.json().catch(() => null);
   if (!response.ok) {
+    if (mutating)
+      track("app_error", {
+        error_code:
+          response.status === 401 || response.status === 403
+            ? "permission"
+            : response.status >= 500 || response.status === 429
+              ? "unavailable"
+              : "validation",
+        outcome: "failed",
+      });
     const RequestError =
       response.status >= 400 && response.status < 500 && response.status !== 408
         ? WalletRequestRejected
@@ -146,12 +163,42 @@ function useWorkspaceState() {
       revision.current++;
       setBusy(true);
       setError("");
+      const previous = stateRef.current;
       try {
         const next = await jsonRequest<AppState>("/api/command", {
           method: "POST",
           body: JSON.stringify(value),
         });
         commitState(next);
+        if (
+          value.type === "activate" ||
+          value.type === "pause" ||
+          value.type === "cancel"
+        ) {
+          const plan = next.plans.find((item) => item.id === value.planId);
+          const before = previous?.plans.find(
+            (item) => item.id === value.planId,
+          );
+          const expected =
+            value.type === "activate"
+              ? "active"
+              : value.type === "pause"
+                ? "paused"
+                : "cancelled";
+          if (plan?.status === expected && before?.status !== expected)
+            track(
+              value.type === "activate"
+                ? "plan_activated"
+                : value.type === "pause"
+                  ? "plan_paused"
+                  : "plan_stopped",
+              {
+                mode: plan.executionMode === "wallet" ? "live" : "demo",
+                editor: "visual",
+                outcome: "confirmed",
+              },
+            );
+        }
         onSuccess?.(next);
         return true;
       } catch (cause) {
@@ -207,6 +254,13 @@ function useWorkspaceState() {
         });
         commitState(next);
         setConnectionError("");
+        if (
+          action === "verify" &&
+          operation.address &&
+          next.walletAddress === operation.address &&
+          baseline?.walletAddress !== next.walletAddress
+        )
+          track("wallet_connected", { outcome: "confirmed" });
         return next;
       } finally {
         mutation.current = false;

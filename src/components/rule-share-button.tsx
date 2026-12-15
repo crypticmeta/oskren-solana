@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Download, LoaderCircle, Share2 } from "lucide-react";
 import { encodeRuleTemplate, type RuleTemplate } from "@/client/rule-templates";
 import { Modal } from "./modal";
+import { track } from "@/client/analytics";
 
 export function RuleShareButton({
   template,
@@ -79,6 +80,12 @@ export function RuleShareButton({
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       setImageState("saved");
+      track("share_created", {
+        source: "rules",
+        editor: "visual",
+        outcome: "confirmed",
+        share_method: "download_image",
+      });
     } catch (cause) {
       if (controller.signal.aborted) return;
       setError(
@@ -98,6 +105,12 @@ export function RuleShareButton({
       const url = `${window.location.origin}/rules#rule=${encodeRuleTemplate(template)}`;
       try {
         await navigator.clipboard.writeText(url);
+        track("share_created", {
+          source: "rules",
+          editor: "visual",
+          outcome: "confirmed",
+          share_method: "copy_link",
+        });
         setCopiedKey(templateKey);
         if (copyTimer.current) clearTimeout(copyTimer.current);
         copyTimer.current = setTimeout(() => setCopiedKey(""), 2500);

@@ -27,10 +27,10 @@ function Brand() {
 }
 const workflow = [
   {
-    title: "Choose Demo or Live",
+    title: "Start in Demo",
     icon: Wallet,
     answer:
-      "Try Demo with sample holdings, no wallet needed. For Live, connect a Solana wallet to use its supported holdings and approve real swaps.",
+      "Use live market prices and sample holdings to try your rule. No wallet or funds needed.",
   },
   {
     title: "Set your rule",
@@ -49,7 +49,7 @@ const questions = [
   {
     question: "Can a Live rule trade without me?",
     answer:
-      "No. A trigger prepares the trade. You review a fresh quote and approve every real swap.",
+      "Visual rules require approval for each real swap. The optional Actions editor supports bounded vault permissions for unattended single trades or DCA. Live automation is currently disabled pending a funded test.",
   },
   {
     question: "What does Live beta mean?",
@@ -59,7 +59,7 @@ const questions = [
   {
     question: "Which tokens can I trade?",
     answer:
-      "Buy JUP, BONK or WIF with USDC, or sell them for USDC. Each Buy action splits its budget equally across its tokens. Supported balance snapshots also include SOL and USDC.",
+      "Start with JUP, BONK or WIF, or search supported Solana tokens. Buy uses USDC; Sell receives USDC. In the visual editor, a Buy budget is split equally across its selected tokens.",
   },
   {
     question: "Can I practice without a wallet?",
@@ -120,7 +120,7 @@ export function LandingPage() {
         >
           <div className="landing-section-heading">
             <h2 id="landing-workflow-title">From signal to swap.</h2>
-            <p>A rule you can follow. A trade you control.</p>
+            <p>Connect a market signal to the action you want.</p>
           </div>
           <div className="landing-workflow-steps">
             {workflow.map(({ title, icon: Icon, answer }, index) => (
@@ -182,8 +182,8 @@ export function LandingPage() {
           aria-labelledby="landing-questions-title"
         >
           <div className="landing-section-heading">
-            <h2 id="landing-questions-title">Before you build.</h2>
-            <p>Clear limits. Explicit approval.</p>
+            <h2 id="landing-questions-title">Common questions.</h2>
+            <p>Trading permissions, supported tokens and Demo limits.</p>
           </div>
           <div className="landing-faq-list">
             {questions.map(({ question, answer }) => (
