@@ -245,7 +245,7 @@
   font-size: 12px;
   font-weight: 600;
   line-height: 1.5;
-  text-transform: capitalize;
+  text-transform: none;
   white-space: nowrap;
 }
 .automation-status[data-status="running"],
@@ -815,5 +815,95 @@
   }
   .automation-stepper button {
     transition: none;
+  }
+}
+
+.automation-plan-details {
+  border-top: 1px solid var(--border);
+  margin-top: 16px;
+  padding-top: 12px;
+}
+.automation-plan-details > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  cursor: pointer;
+  list-style: none;
+}
+.automation-plan-details > summary::-webkit-details-marker {
+  display: none;
+}
+.automation-plan-details[open] > summary svg {
+  transform: rotate(180deg);
+}
+.automation-row-primary {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+.automation-activation-progress {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  margin-bottom: 20px;
+}
+.automation-activation-progress p {
+  margin: 8px 0;
+  color: var(--muted);
+}
+
+/* Compact plan rows: keep the name readable before exposing management details. */
+.automation-strategy-title {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: 16px;
+}
+.automation-strategy-title > div:first-child {
+  grid-column: 1;
+}
+.automation-strategy-title .automation-status {
+  justify-self: start;
+}
+.automation-strategy-title .automation-row-primary {
+  margin-top: 0;
+}
+.automation-plan-details {
+  border-top: 0;
+  margin-top: 2px;
+  padding-top: 0;
+}
+.automation-plan-details > summary {
+  width: max-content;
+  max-width: 100%;
+  margin-left: auto;
+  gap: 12px;
+}
+.automation-plan-details[open] > summary {
+  width: 100%;
+}
+@media (max-width: 640px) {
+  .automation-strategy-title {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 12px;
+  }
+  .automation-strategy-title > div:first-child {
+    grid-column: 1 / -1;
+  }
+  .automation-strategy-title .automation-status {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .automation-strategy-title .automation-row-primary {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .automation-strategy-title h3,
+  .automation-strategy-title p {
+    overflow-wrap: anywhere;
+  }
+  .automation-strategy {
+    padding: 16px 0;
   }
 }

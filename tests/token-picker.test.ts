@@ -2,6 +2,10 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ASSETS } from "../src/core/registry";
+import {
+  tradeAssetDisplay,
+  WRAPPED_SOL_MINT,
+} from "../src/client/asset-display";
 import type { TokenSearchResult } from "../src/client/token-search-types";
 import {
   requestTokenSearch,
@@ -327,5 +331,60 @@ describe("complete token contract addresses", () => {
       requestTokenSearch("BONK", "trade", new AbortController().signal, 11),
     ).rejects.toThrow("Invalid token page");
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("SOL trade display without custody changes", () => {
+  const wrapped = {
+    ...bonk,
+    id: `solana:${WRAPPED_SOL_MINT}`,
+    mint: WRAPPED_SOL_MINT,
+    name: "Wrapped SOL",
+    symbol: "WSOL",
+    decimals: 9,
+  };
+  it("uses familiar SOL labels for the exact wrapped mint only in trade contexts", () => {
+    const display = tradeAssetDisplay(wrapped);
+    expect(display.symbol).toBe("SOL");
+    expect(display.name).toBe("Solana");
+    expect(tradeAssetDisplay(wrapped, "signal").symbol).toBe("WSOL");
+    expect(tradeAssetDisplay({ ...wrapped, mint: bonk.mint }).symbol).toBe(
+      "WSOL",
+    );
+    expect(wrapped.symbol).toBe("WSOL");
+    expect(wrapped.id).toBe(`solana:${WRAPPED_SOL_MINT}`);
+  });
+  it("shows only the supplied wrapped balance and explains separate native fee SOL", () => {
+    const html = renderToStaticMarkup(
+      createElement(TokenPicker, {
+        label: "Sell token",
+        value: wrapped.id,
+        onChange: vi.fn(),
+        purpose: "sell",
+        assets: [...ASSETS, wrapped],
+        prices: {},
+        holdingsOnly: true,
+        walletBalances: { solana: "9000000000", [wrapped.id]: "1000000000" },
+      }),
+    );
+    expect(html).toContain('aria-label="Sell token: SOL. Change token"');
+    expect(html).toContain("Available 1 SOL");
+    expect(html).not.toContain("Available 10 SOL");
+    expect(html).toContain("Native SOL for network fees is separate.");
+  });
+  it("does not count native holdings as wrapped tokens available to sell", () => {
+    const html = renderToStaticMarkup(
+      createElement(TokenPicker, {
+        label: "Sell token",
+        value: wrapped.id,
+        onChange: vi.fn(),
+        purpose: "sell",
+        assets: [...ASSETS, wrapped],
+        prices: {},
+        holdingsOnly: true,
+        walletBalances: { solana: "9000000000" },
+      }),
+    );
+    expect(html).not.toContain("Available ");
   });
 });

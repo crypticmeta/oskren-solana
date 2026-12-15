@@ -275,6 +275,11 @@ function RuleBuilderEditor({
         const remote = state.plans.find(
           (plan) => plan.id === (metadata.pointer?.id || draftId),
         );
+        if (!remote && metadata.pointer?.id && !sourcePlan) {
+          // Device recovery must not silently recreate a removed saved plan.
+          stored = null;
+          draftId = crypto.randomUUID();
+        }
         if (remote && remote.status !== "draft" && !sourcePlan) {
           draftId = crypto.randomUUID();
           previousActive = true;

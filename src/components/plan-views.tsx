@@ -38,15 +38,13 @@ import { AssetMark } from "./portfolio-view";
 import "./plan-views.css";
 import "./trade-actions.css";
 
-type ModeFilter = "all" | "paper" | "wallet";
+type ModeFilter = "paper" | "wallet";
 
 function RecordFilters({
   query,
   setQuery,
   status,
   setStatus,
-  mode,
-  setMode,
   statuses,
   count,
   total,
@@ -56,8 +54,6 @@ function RecordFilters({
   setQuery: (value: string) => void;
   status: string;
   setStatus: (value: string) => void;
-  mode: ModeFilter;
-  setMode: (value: ModeFilter) => void;
   statuses: string[];
   count: number;
   total: number;
@@ -92,28 +88,15 @@ function RecordFilters({
             ))}
           </select>
         </label>
-        <label className="record-select">
-          <span id={`${filterId}-mode`}>Mode</span>
-          <select
-            aria-labelledby={`${filterId}-mode`}
-            value={mode}
-            onChange={(event) => setMode(event.target.value as ModeFilter)}
-          >
-            <option value="all">All modes</option>
-            <option value="paper">Demo</option>
-            <option value="wallet">Live</option>
-          </select>
-        </label>
       </div>
       <p className="record-results" role="status">
         {count} of {total} {noun.toLowerCase()}
-        {(query || status !== "all" || mode !== "all") && (
+        {(query || status !== "all") && (
           <button
             className="text-button"
             onClick={() => {
               setQuery("");
               setStatus("all");
-              setMode("all");
             }}
           >
             Clear filters
@@ -301,6 +284,7 @@ export function PlansView({
   activate,
   edit,
   embedded = false,
+  executionMode = "paper",
 }: {
   state: AppState;
   command: (value: Command) => Promise<boolean>;
@@ -308,11 +292,15 @@ export function PlansView({
   activate: (plan: Plan) => void;
   edit: (plan: Plan) => void;
   embedded?: boolean;
+  executionMode?: "paper" | "wallet";
 }) {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
-  const [mode, setMode] = useState<ModeFilter>("all");
-  const matchingPlans = state.plans.filter((plan) => {
+  const mode: ModeFilter = executionMode;
+  const scopedPlans = state.plans.filter(
+    (plan) => (plan.executionMode || "paper") === executionMode,
+  );
+  const matchingPlans = scopedPlans.filter((plan) => {
     const basket = state.baskets.find((item) => item.id === plan.basketId);
     const text = plan.flow
       ? flowRuleLabel(plan.flow, state.assets)
@@ -324,37 +312,37 @@ export function PlansView({
         );
     return (
       (status === "all" || plan.status === status) &&
-      (mode === "all" || (plan.executionMode || "paper") === mode) &&
+      (plan.executionMode || "paper") === mode &&
       `${text} ${plan.name}`.toLowerCase().includes(query.trim().toLowerCase())
     );
   });
   const resetFilters = () => {
     setQuery("");
     setStatus("all");
-    setMode("all");
   };
   return (
     <>
       <div className="page-title">
         <div>
-          {embedded ? <h2>Visual graph plans</h2> : <h1>Plans</h1>}
+          {embedded ? <h2>Saved rules</h2> : <h1>Plans</h1>}
           <p>Manage your signals, conditions and trade actions.</p>
         </div>
-        {!!state.plans.length && (
-          <Link href="/rules" className="button">
+        {!!scopedPlans.length && (
+          <Link
+            href={`/rules?mode=${executionMode === "wallet" ? "live" : "demo"}`}
+            className="button"
+          >
             <Plus size={18} />
             Build a rule
           </Link>
         )}
       </div>
-      {!!state.plans.length && (
+      {!!scopedPlans.length && (
         <RecordFilters
           query={query}
           setQuery={setQuery}
           status={status}
           setStatus={setStatus}
-          mode={mode}
-          setMode={setMode}
           statuses={[
             "draft",
             "active",
@@ -366,19 +354,22 @@ export function PlansView({
             "cancelled",
           ]}
           count={matchingPlans.length}
-          total={state.plans.length}
+          total={scopedPlans.length}
           noun="Plans"
         />
       )}
-      {!!state.plans.length && !matchingPlans.length && (
+      {!!scopedPlans.length && !matchingPlans.length && (
         <NoRecordResults noun="plans" reset={resetFilters} />
       )}
-      {!state.plans.length ? (
+      {!scopedPlans.length ? (
         <section className="panel empty-state">
           <Layers size={32} />
-          <h2>No saved rules yet</h2>
+          <h2>No {executionMode === "wallet" ? "Live" : "Demo"} plans</h2>
           <p>Set a price condition, then choose what to buy or sell.</p>
-          <Link href="/rules" className="button">
+          <Link
+            href={`/rules?mode=${executionMode === "wallet" ? "live" : "demo"}`}
+            className="button"
+          >
             Build a rule
             <ArrowRight size={18} />
           </Link>
@@ -668,28 +659,38 @@ export function ActivityView({
   busy,
   refresh,
   embedded = false,
+  executionMode = "paper",
 }: {
   state: AppState;
   command: (value: Command) => Promise<boolean>;
   busy: boolean;
   refresh: () => Promise<void>;
   embedded?: boolean;
+  executionMode?: "paper" | "wallet";
 }) {
+  const scopedRuns = state.runs.filter(
+    (run) => (run.executionMode || "paper") === executionMode,
+  );
+  const scopedActivity = state.activity.filter((event) => {
+    const planId =
+      event.planId || state.runs.find((run) => run.id === event.runId)?.planId;
+    const plan = state.plans.find((plan) => plan.id === planId);
+    return !!plan && (plan.executionMode || "paper") === executionMode;
+  });
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
-  const [mode, setMode] = useState<ModeFilter>("all");
+  const mode: ModeFilter = executionMode;
   useEffect(() => {
     const update = () => {
       if (!window.location.hash.startsWith("#run-")) return;
       setQuery("");
       setStatus("all");
-      setMode("all");
     };
     update();
     window.addEventListener("hashchange", update);
     return () => window.removeEventListener("hashchange", update);
   }, []);
-  const matchingRuns = state.runs.filter((run) => {
+  const matchingRuns = scopedRuns.filter((run) => {
     const plan = state.plans.find((item) => item.id === run.planId);
     const text = plan?.flow
       ? flowRunHeading(plan, run.actionNodeId, state.assets)
@@ -704,7 +705,7 @@ export function ActivityView({
         : "Portfolio trade";
     return (
       (status === "all" || run.status === status) &&
-      (mode === "all" || (run.executionMode || "paper") === mode) &&
+      (run.executionMode || "paper") === mode &&
       `${text} ${run.trigger.reason} ${run.items.map((item) => state.assets.find((asset) => asset.id === item.assetId)?.symbol || item.assetId).join(" ")}`
         .toLowerCase()
         .includes(query.trim().toLowerCase())
@@ -713,7 +714,6 @@ export function ActivityView({
   const resetFilters = () => {
     setQuery("");
     setStatus("all");
-    setMode("all");
   };
   return (
     <>
@@ -727,29 +727,30 @@ export function ActivityView({
           <p>Follow each trigger, approval and trade result.</p>
         </div>
       </div>
-      {!!state.runs.length && (
+      {!!scopedRuns.length && (
         <RecordFilters
           query={query}
           setQuery={setQuery}
           status={status}
           setStatus={setStatus}
-          mode={mode}
-          setMode={setMode}
           statuses={[...new Set(state.runs.map((run) => run.status))].sort()}
           count={matchingRuns.length}
-          total={state.runs.length}
+          total={scopedRuns.length}
           noun="Runs"
         />
       )}
-      {!!state.runs.length && !matchingRuns.length && (
+      {!!scopedRuns.length && !matchingRuns.length && (
         <NoRecordResults noun="runs" reset={resetFilters} />
       )}
-      {!state.runs.length && !state.activity.length && (
+      {!scopedRuns.length && !scopedActivity.length && (
         <section className="panel empty-state">
           <Clock size={32} />
           <h2>No rule activity yet</h2>
           <p>Activate a rule to follow its condition and trade results.</p>
-          <Link href="/rules" className="button">
+          <Link
+            href={`/rules?mode=${executionMode === "wallet" ? "live" : "demo"}`}
+            className="button"
+          >
             Build a rule
             <ArrowRight size={18} />
           </Link>
@@ -1022,14 +1023,14 @@ export function ActivityView({
             );
           })}
       </div>
-      {!!state.activity.length && (
+      {!!scopedActivity.length && (
         <details className="event-section activity-timeline">
           <summary className="plan-disclosure-summary">
-            <span>All events · {state.activity.length}</span>
+            <span>Events · {scopedActivity.length}</span>
             <ChevronRight size={16} aria-hidden="true" />
           </summary>
           <ol className="event-list">
-            {[...state.activity]
+            {[...scopedActivity]
               .sort((a, b) => b.at.localeCompare(a.at))
               .map((event) => (
                 <li key={event.id}>

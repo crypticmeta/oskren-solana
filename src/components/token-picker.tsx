@@ -10,6 +10,7 @@ import type {
   TokenSearchResult,
 } from "@/client/token-search-types";
 import { isPriceFresh, money, number, quantity } from "@/client/format";
+import { tradeAssetDisplay, WRAPPED_SOL_MINT } from "@/client/asset-display";
 import { Modal } from "./modal";
 import "./token-picker.css";
 
@@ -84,7 +85,6 @@ export function tokenCanBeSelected(
   }
 }
 
-const WRAPPED_SOL_MINT = "So11111111111111111111111111111111111111112";
 export function tokenIdentityNote(
   token: TokenSearchResult,
 ): string | undefined {
@@ -324,6 +324,9 @@ export function TokenPicker({
   const active: SearchState =
     state.key === key ? state : { key, status: "loading" };
   const selected = assets.find((asset) => asset.id === value);
+  const displayContext = purpose === "signal" ? "signal" : "trade";
+  const selectedDisplay =
+    selected && tradeAssetDisplay(selected, displayContext);
   const selectedPrice =
     selected && isPriceFresh(prices[selected.id])
       ? prices[selected.id]?.priceUsd
@@ -451,7 +454,7 @@ export function TokenPicker({
     setSelection({
       id: token.id,
       status: "saving",
-      message: `Adding ${token.symbol}…`,
+      message: `Adding ${tradeAssetDisplay(token, displayContext).symbol}…`,
     });
     try {
       await onChange(token.id, token, { signal: controller.signal });
@@ -552,8 +555,11 @@ export function TokenPicker({
         className="token-picker-trigger secondary"
         aria-label={
           selected
-            ? `${label}: ${selected.symbol}. Change token`
+            ? `${label}: ${selectedDisplay!.symbol}. Change token`
             : `Choose ${label.toLowerCase()}`
+        }
+        aria-describedby={
+          selectedDisplay?.detail ? `${inputId}-trade-detail` : undefined
         }
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -565,11 +571,14 @@ export function TokenPicker({
       >
         {selected ? (
           <>
-            <TokenIcon symbol={selected.symbol} imageUrl={selected.imageUrl} />
+            <TokenIcon
+              symbol={selectedDisplay!.symbol}
+              imageUrl={selected.imageUrl}
+            />
             <span className="token-picker-selected-copy">
-              <strong>{selected.symbol}</strong>
-              {selected.name !== selected.symbol && (
-                <span>{selected.name}</span>
+              <strong>{selectedDisplay!.symbol}</strong>
+              {selectedDisplay!.name !== selectedDisplay!.symbol && (
+                <span>{selectedDisplay!.name}</span>
               )}
             </span>
             {(selectedPrice ||
@@ -587,7 +596,7 @@ export function TokenPicker({
                 {balance !== null && (
                   <small>
                     {holdingsOnly ? "Available" : "Balance"} {balance}{" "}
-                    {selected.symbol}
+                    {selectedDisplay!.symbol}
                   </small>
                 )}
               </span>
@@ -602,6 +611,11 @@ export function TokenPicker({
           className="token-picker-trigger-chevron"
         />
       </button>
+      {selectedDisplay?.detail && (
+        <p id={`${inputId}-trade-detail`} className="field-help">
+          {selectedDisplay.detail}
+        </p>
+      )}
       {open && (
         <Modal
           title="Select token"
@@ -722,12 +736,11 @@ export function TokenPicker({
                   const change = finite(token.change24hPercent)
                     ? token.change24hPercent
                     : undefined;
+                  const display = tradeAssetDisplay(token, displayContext);
                   const displayName =
                     token.identity === "native-sol" && token.id === "solana"
                       ? "Native SOL"
-                      : token.mint === WRAPPED_SOL_MINT
-                        ? "Wrapped SOL"
-                        : token.name;
+                      : display.name;
                   const held =
                     asset && walletBalances
                       ? formatTokenAmount(
@@ -756,15 +769,15 @@ export function TokenPicker({
                         }}
                       >
                         <TokenIcon
-                          symbol={token.symbol}
+                          symbol={display.symbol}
                           imageUrl={token.imageUrl}
                         />
                         <span className="token-picker-copy">
                           <strong>
-                            {token.symbol}
+                            {display.symbol}
                             {selected && <Check size={14} aria-hidden="true" />}
                           </strong>
-                          {displayName !== token.symbol && (
+                          {displayName !== display.symbol && (
                             <span>{displayName}</span>
                           )}
                         </span>
@@ -793,6 +806,11 @@ export function TokenPicker({
                           )}
                         </span>
                         <span className="token-picker-meta">
+                          {display.detail && (
+                            <span>
+                              Wrapped for trading · network fees separate
+                            </span>
+                          )}
                           {tokenIdentityNote(token) && (
                             <span>{tokenIdentityNote(token)}</span>
                           )}

@@ -5,6 +5,14 @@ description: A clean SaaS workspace for composing and reviewing Solana trade rul
 
 # Oskren design system
 
+## Activation and plan management — 15 December 2026
+
+Treat Activate as one recoverable operation: review the allocation and network costs, approve the owner transaction, confirm funding, then start server-side monitoring. A pending transaction or prepared review is never labelled active. Persist the request for the exact reviewed strategy revision so closing the tab after submission does not interrupt activation. Preserve explicit cancellation, recovery from an unknown transaction outcome, and access to deposited funds.
+
+Plans is an Operate surface. Use compact summaries and one state-appropriate primary action. Move vault transactions, permission management, limits and withdrawals into clearly labelled details. Separate Demo and Live lists using the selected mode; mode-scoped requests and immutable execution modes preserve the storage boundary. Keep actual mode and execution requirements visible. Existing visual graph plans retain their actual approval model.
+
+Display canonical wrapped SOL as SOL in trade labels, while preserving its mint identity and exact accounting. Native SOL reserved for fees and wrapped trade balances remain distinguishable wherever spending or recovery depends on that distinction. Never display native SOL as available wrapped funding without implementing the conversion.
+
 ## Current direction
 
 The user requested a new modern, clean SaaS design across landing, app and dashboard on 10 December 2026. This replaces the earlier Midnight lines presentation. Preserve Oskren and the exact original orca artwork, product behavior, routes and data truth.

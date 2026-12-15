@@ -8,6 +8,7 @@ function renderPlan(
   changes: Partial<Plan>,
   runStatus?: ExitRun["status"],
   busy = false,
+  executionMode: "paper" | "wallet" = changes.executionMode || "paper",
 ) {
   const state = createReplayState("plan-edit-presentation");
   const at = "2026-12-09T00:00:00.000Z";
@@ -47,6 +48,7 @@ function renderPlan(
   return renderToStaticMarkup(
     createElement(PlansView, {
       state,
+      executionMode,
       command: async () => true,
       busy,
       activate: () => {},
@@ -120,5 +122,16 @@ describe("saved plan edit affordances", () => {
     expect(renderPlan({ executionMode: "wallet" })).toContain(
       "Live · wallet approval",
     );
+  });
+  it("does not mix records from the other selected mode", () => {
+    expect(
+      renderPlan({ executionMode: "wallet" }, undefined, false, "paper"),
+    ).not.toContain("Live · wallet approval");
+    expect(
+      renderPlan({ executionMode: undefined }, undefined, false, "wallet"),
+    ).not.toContain("Demo · simulated trades");
+    expect(
+      renderPlan({ executionMode: "wallet" }, undefined, false, "paper"),
+    ).not.toContain("All modes");
   });
 });

@@ -7,7 +7,13 @@ import { jsonRequest } from "@/client/use-workspace";
 import type { AutomationRuntime } from "@/core/automation";
 import { time } from "@/client/format";
 
-export function AutomationOverview({ accountId }: { accountId: string }) {
+export function AutomationOverview({
+  accountId,
+  executionMode = "paper",
+}: {
+  accountId: string;
+  executionMode?: "paper" | "wallet";
+}) {
   const [summary, setSummary] = useState<{
     active: number;
     blocked: number;
@@ -26,7 +32,7 @@ export function AutomationOverview({ accountId }: { accountId: string }) {
       try {
         const result = await jsonRequest<{
           strategies: { runtime: AutomationRuntime }[];
-        }>("/api/automations", {
+        }>(`/api/automations?mode=${executionMode}`, {
           signal: AbortSignal.any([
             controller.signal,
             AbortSignal.timeout(10000),
@@ -65,7 +71,7 @@ export function AutomationOverview({ accountId }: { accountId: string }) {
       controller.abort();
       window.clearInterval(timer);
     };
-  }, [accountId]);
+  }, [accountId, executionMode]);
   if (
     (!summary && !error) ||
     (summary && !summary.active && !summary.drafts && !error)

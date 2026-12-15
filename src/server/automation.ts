@@ -48,6 +48,7 @@ const requestSchema = z.discriminatedUnion("type", [
   z
     .object({
       type: z.literal("create"),
+      mode: z.enum(["paper", "wallet"]).optional(),
       id: idSchema.optional(),
       definition: automationDefinitionSchema,
       executionMode: z.enum(["paper", "wallet"]),
@@ -56,6 +57,7 @@ const requestSchema = z.discriminatedUnion("type", [
   z
     .object({
       type: z.literal("update"),
+      mode: z.enum(["paper", "wallet"]).optional(),
       id: idSchema,
       revision: z.number().int().nonnegative(),
       definition: automationDefinitionSchema,
@@ -64,6 +66,7 @@ const requestSchema = z.discriminatedUnion("type", [
   z
     .object({
       type: z.enum(["arm", "pause", "resume", "stop", "exit"]),
+      mode: z.enum(["paper", "wallet"]).optional(),
       id: idSchema,
       revision: z.number().int().nonnegative(),
     })
@@ -74,7 +77,7 @@ function asAutomation(row: Record<string, unknown>): StoredAutomation {
     id: String(row.id),
     definition: row.definition as AutomationDefinition,
     runtime: row.runtime as AutomationRuntime,
-    executionMode: row.execution_mode as "paper" | "wallet",
+    executionMode: (row.execution_mode ?? "paper") as "paper" | "wallet",
     revision: Number(row.revision),
     createdAt: String(row.created_at),
   };
@@ -109,22 +112,23 @@ async function log(
 export async function listAutomations(
   owner: string,
   db: Pick<PoolClient, "query"> = pool,
+  mode?: "paper" | "wallet",
 ) {
   const strategies = await db.query(
-    `SELECT * FROM ${table("automation_strategies")} WHERE account_id=$1 ORDER BY created_at DESC LIMIT 200`,
-    [owner],
+    `SELECT * FROM ${table("automation_strategies")} WHERE account_id=$1 AND ($2::text IS NULL OR COALESCE(execution_mode,'paper')=$2) ORDER BY created_at DESC LIMIT 200`,
+    [owner, mode ?? null],
   );
   const intents = await db.query(
-    `SELECT id,strategy_id,payload,status,result,created_at FROM ${table("automation_intents")} WHERE account_id=$1 ORDER BY created_at DESC LIMIT 100`,
-    [owner],
+    `SELECT id,strategy_id,payload,status,result,created_at FROM ${table("automation_intents")} WHERE account_id=$1 AND ($2::text IS NULL OR strategy_id IN (SELECT id FROM ${table("automation_strategies")} WHERE account_id=$1 AND COALESCE(execution_mode,'paper')=$2)) ORDER BY created_at DESC LIMIT 100`,
+    [owner, mode ?? null],
   );
   const events = await db.query(
-    `SELECT id,strategy_id,type,message,created_at FROM ${table("automation_events")} WHERE account_id=$1 ORDER BY id DESC LIMIT 100`,
-    [owner],
+    `SELECT id,strategy_id,type,message,created_at FROM ${table("automation_events")} WHERE account_id=$1 AND ($2::text IS NULL OR strategy_id IN (SELECT id FROM ${table("automation_strategies")} WHERE account_id=$1 AND COALESCE(execution_mode,'paper')=$2)) ORDER BY id DESC LIMIT 100`,
+    [owner, mode ?? null],
   );
   const vaultRequests = await db.query(
-    `SELECT id,strategy_id,status,execution->>'signature' AS signature,payload->'summary' AS summary,created_at FROM ${table("automation_vault_requests")} WHERE account_id=$1 ORDER BY created_at DESC LIMIT 30`,
-    [owner],
+    `SELECT id,strategy_id,status,execution->>'signature' AS signature,payload->'summary' AS summary,activation,created_at FROM ${table("automation_vault_requests")} WHERE account_id=$1 AND ($2::text IS NULL OR strategy_id IN (SELECT id FROM ${table("automation_strategies")} WHERE account_id=$1 AND COALESCE(execution_mode,'paper')=$2)) ORDER BY created_at DESC LIMIT 30`,
+    [owner, mode ?? null],
   );
   return {
     strategies: strategies.rows.map(asAutomation),
@@ -137,6 +141,11 @@ export async function automationCommand(owner: string, input: unknown) {
   const command = requestSchema.parse(input);
   await lockedState(owner, async (state, db) => {
     if (command.type === "create") {
+      if (command.mode && command.mode !== command.executionMode)
+        throw new AppError(
+          409,
+          "The selected mode does not match this strategy.",
+        );
       if (command.id) {
         const existing = await db.query(
           `SELECT * FROM ${table("automation_strategies")} WHERE id=$1 AND account_id=$2 FOR UPDATE`,
@@ -195,16 +204,38 @@ export async function automationCommand(owner: string, input: unknown) {
     );
     if (!selected.rowCount) throw new AppError(404, "Strategy not found.");
     const strategy = asAutomation(selected.rows[0]);
+    if (command.mode && command.mode !== strategy.executionMode)
+      throw new AppError(409, "This strategy belongs to a different mode.");
     const replayedUpdate =
       command.type === "update" &&
       strategy.revision === command.revision + 1 &&
       isDeepStrictEqual(strategy.definition, command.definition);
-    if (strategy.revision !== command.revision && !replayedUpdate)
+    // A confirmation may win the lock just before Cancel arrives. Honour the
+    // exact activation revision so cancellation still stops that new monitor.
+    const confirmedActivation =
+      command.type === "stop" && strategy.revision === command.revision + 1
+        ? await db.query(
+            `SELECT 1 FROM ${table("automation_vault_requests")} WHERE strategy_id=$1 AND activation->>'status'='activated' AND (activation->>'revision')::integer=$2 LIMIT 1`,
+            [strategy.id, command.revision],
+          )
+        : null;
+    if (
+      strategy.revision !== command.revision &&
+      !replayedUpdate &&
+      !confirmedActivation?.rowCount
+    )
       throw new AppError(
         409,
         "This strategy changed. Refresh before trying again.",
       );
     let runtime = strategy.runtime;
+    if (command.type === "stop") {
+      // Strategy lock serializes cancellation with confirmation-driven activation.
+      await db.query(
+        `UPDATE ${table("automation_vault_requests")} SET activation=activation || '{"status":"cancelled"}'::jsonb,updated_at=now() WHERE strategy_id=$1 AND activation->>'status'='pending'`,
+        [strategy.id],
+      );
+    }
     if (command.type === "update") {
       if (runtime.status !== "draft")
         throw new AppError(
@@ -238,7 +269,11 @@ export async function automationCommand(owner: string, input: unknown) {
         // Custody-specific authorisation is checked by the execution adapter before arming.
         const { requireAutomationAuthority } =
           await import("./automation-execution");
-        await requireAutomationAuthority(owner, strategy, db);
+        if (command.type === "arm") {
+          const { requireAutomationFunding } =
+            await import("./automation-execution");
+          await requireAutomationFunding(owner, strategy, db);
+        } else await requireAutomationAuthority(owner, strategy, db);
       }
     }
     try {
@@ -295,7 +330,7 @@ export async function automationCommand(owner: string, input: unknown) {
         : `Strategy ${command.type === "arm" ? "armed" : command.type === "exit" ? "scheduled to exit its acquired position" : command.type === "pause" ? "paused" : "resumed"}.`,
     );
   });
-  return listAutomations(owner);
+  return listAutomations(owner, pool, command.mode);
 }
 async function validateDefinition(
   state: AppState,

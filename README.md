@@ -49,6 +49,12 @@ For a persistent Demo instead, open [Rules → Automations](https://app.oskren.s
 
 Both editors use the same searchable token modal. **Buy** searches by name, symbol or full mint; newly discovered tokens are registered and validated on the server before selection. **Sell**, including DCA Sell, shows only eligible holdings with a positive available balance and displays the available amount. Reservations reduce that amount. Demo uses its simulated portfolio; Live requires the matching wallet snapshot. Frozen or otherwise restricted assets stay unavailable.
 
+For a Live automation, **Activate** opens one allocation and fee review. Approving its wallet transaction creates and funds the strategy vault. The server waits for confirmation, checks the current allocation and policy allowance, then starts monitoring automatically. There is no second Activate step. The activation request survives browser closure after submission; an unsigned review or unconfirmed transaction is never shown as monitoring. Cancelling activation stops the continuation, while already submitted funding still reconciles and remains recoverable.
+
+Plans, Activity and the automation overview follow the selected **Demo** or **Live** mode. Strategies retain their immutable execution mode; database queries scope their records and related history to that mode. Each compact plan row exposes its next action, with settings and fund management inside Details.
+
+The canonical wrapped-SOL mint is labelled **SOL / Solana** in trade controls. Identity and balances remain exact: native SOL for fees is separate from wrapped trading balances. The current funding and withdrawal transactions use wrapped-token accounts; the display alias does not automatically wrap or unwrap native SOL.
+
 [Demo holdings-only token picker](docs/screenshots/automation-setup.jpg) · [Shared picker and release verification](docs/verification/shared-token-picker-2026-12-15.md)
 
 The [closed-tab Demo receipt](docs/verification/short-demo-closed-tab-2026-12-15.json) records one simulated 10 USDC purchase of 9.393985 RAY, confirmed after the app tab closed and before it reopened. It verifies the persistent worker's Demo path; it does not establish funded settlement.

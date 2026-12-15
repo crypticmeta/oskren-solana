@@ -724,10 +724,16 @@ export function Workspace({ view }: { view: View }) {
             <div
               className="execution-mode-switch"
               role="group"
-              aria-label="Mode for new rules"
-              title="Existing plans retain their execution mode"
+              aria-label={view === "rules" ? "Mode for new rules" : "Plan mode"}
+              title={
+                view === "rules"
+                  ? "Existing plans retain their execution mode"
+                  : "Show Demo or Live plans separately"
+              }
             >
-              <span className="execution-mode-label">New rules</span>
+              <span className="execution-mode-label">
+                {view === "rules" ? "New rules" : "Mode"}
+              </span>
               <button
                 type="button"
                 aria-pressed={executionMode === "paper"}
@@ -829,7 +835,10 @@ export function Workspace({ view }: { view: View }) {
                   </p>
                 )}
               {view === "portfolio" && (
-                <AutomationOverview accountId={state.ownerId} />
+                <AutomationOverview
+                  accountId={state.ownerId}
+                  executionMode={executionMode}
+                />
               )}
               {view === "portfolio" && !walletConnected && (
                 <PortfolioWelcome state={state} executionMode={executionMode} />
@@ -872,10 +881,13 @@ export function Workspace({ view }: { view: View }) {
                     view="plans"
                     refresh={refresh}
                   />
-                  {!!state.plans.length && (
+                  {state.plans.some(
+                    (plan) => (plan.executionMode || "paper") === executionMode,
+                  ) && (
                     <PlansView
                       embedded
                       state={state}
+                      executionMode={executionMode}
                       command={command}
                       busy={busy}
                       activate={setActivation}
@@ -900,10 +912,13 @@ export function Workspace({ view }: { view: View }) {
                     view="activity"
                     refresh={refresh}
                   />
-                  {!!state.runs.length && (
+                  {state.runs.some(
+                    (run) => (run.executionMode || "paper") === executionMode,
+                  ) && (
                     <ActivityView
                       embedded
                       state={state}
+                      executionMode={executionMode}
                       command={command}
                       busy={busy}
                       refresh={async () => {

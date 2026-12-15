@@ -63,6 +63,8 @@ let assetAccount = "";
 let policyData = Buffer.alloc(306);
 let nonce = 0n;
 let vaultPresent = false;
+let vaultBalance = "100000000000";
+let balanceObserver: (() => void) | null = null;
 let vaultDustPresent = false;
 let wrongNetwork = false;
 let badQuote = false;
@@ -265,6 +267,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
       process.env.AUTOMATION_ALLOWED_OWNER_ADDRESSES = ownerWallet;
       nonce = 0n;
       vaultPresent = false;
+      vaultBalance = "100000000000";
+      balanceObserver = null;
+      process.env.AUTOMATION_ENABLED = "true";
       vaultDustPresent = false;
       wrongNetwork = false;
       badQuote = false;
@@ -361,6 +366,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
               };
               break;
             }
+            case "getTokenAccountBalance":
+              balanceObserver?.();
+              result = { value: { amount: vaultBalance, decimals: 6 } };
+              break;
             case "getLatestBlockhash":
               result = {
                 value: {
@@ -513,6 +522,314 @@ describe.skipIf(!process.env.DATABASE_URL)(
         });
       },
     );
+
+    async function pendingActivation() {
+      const { account, strategy } = await create();
+      const prepared = (await vaultCommand(account, {
+        type: "prepare",
+        id: strategy.id,
+        activateAfterConfirmation: true,
+        revision: strategy.revision,
+      })) as { requestId: string; transactionBase64: string };
+      const signedTransaction = sign(prepared.transactionBase64);
+      await vaultCommand(account, {
+        type: "submit",
+        id: strategy.id,
+        requestId: prepared.requestId,
+        signedTransaction,
+      });
+      return { account, strategy, prepared, signedTransaction };
+    }
+    async function confirmInitialization() {
+      vaultPresent = true;
+      mode = "confirmed";
+      await pool.query(
+        `UPDATE ${table("automation_vault_requests")} SET next_attempt_at=now()`,
+      );
+      await processAutomationExecutions(1);
+    }
+    it("activates after closed-tab confirmation and repeated identical submission without redeposit", async () => {
+      const { account, strategy, prepared, signedTransaction } =
+        await pendingActivation();
+      await vaultCommand(account, {
+        type: "submit",
+        id: strategy.id,
+        requestId: prepared.requestId,
+        signedTransaction,
+      });
+      await expect(
+        vaultCommand(account, {
+          type: "prepare",
+          id: strategy.id,
+          activateAfterConfirmation: true,
+          revision: 0,
+        }),
+      ).resolves.toMatchObject({
+        status: "activating",
+        requestId: prepared.requestId,
+      });
+      expect(
+        (await listAutomations(account)).strategies[0].runtime.status,
+      ).toBe("draft");
+      await confirmInitialization();
+      const list = await listAutomations(account);
+      expect(list.strategies[0].runtime.status).toBe("armed");
+      expect(list.vaultRequests[0].activation.status).toBe("activated");
+      await processAutomationExecutions(1);
+      expect((await listAutomations(account)).strategies[0].revision).toBe(1);
+      expect(new Set(deliveries).size).toBe(1);
+    });
+    it("recovers a confirmed but unarmed request after a worker crash gap", async () => {
+      const { account, prepared } = await pendingActivation();
+      vaultPresent = true;
+      await pool.query(
+        `UPDATE ${table("automation_vault_requests")} SET status='confirmed' WHERE id=$1`,
+        [prepared.requestId],
+      );
+      await processAutomationExecutions(1);
+      expect(
+        (await listAutomations(account)).strategies[0].runtime.status,
+      ).toBe("armed");
+    });
+    it.each(["before-submit", "after-submit", "after-confirmation"])(
+      "cancels activation %s without arming or losing recovery history",
+      async (when) => {
+        const { account, strategy } = await create();
+        const prepared = (await vaultCommand(account, {
+          type: "prepare",
+          id: strategy.id,
+          activateAfterConfirmation: true,
+          revision: 0,
+        })) as { requestId: string; transactionBase64: string };
+        const submission = {
+          type: "submit",
+          id: strategy.id,
+          requestId: prepared.requestId,
+          signedTransaction: sign(prepared.transactionBase64),
+        };
+        if (when !== "before-submit") await vaultCommand(account, submission);
+        if (when === "after-confirmation")
+          await pool.query(
+            `UPDATE ${table("automation_vault_requests")} SET status='confirmed' WHERE id=$1`,
+            [prepared.requestId],
+          );
+        await automationCommand(account, {
+          type: "stop",
+          id: strategy.id,
+          revision: 0,
+        });
+        if (when === "before-submit")
+          await expect(vaultCommand(account, submission)).rejects.toMatchObject(
+            { status: 409 },
+          );
+        else await confirmInitialization();
+        const list = await listAutomations(account);
+        expect(list.strategies[0].runtime.status).toBe("stopped");
+        expect(list.vaultRequests[0].activation.status).toBe("cancelled");
+      },
+    );
+    it.each([
+      "underfunded",
+      "revoked",
+      "frozen",
+      "spent-allowance",
+      "mismatch",
+      "disabled",
+      "stale-revision",
+    ])("never auto-arms when %s", async (problem) => {
+      const { account, strategy } = await pendingActivation();
+      if (problem === "underfunded") vaultBalance = "0";
+      if (problem === "revoked") policyData[9] |= 8;
+      if (problem === "frozen") policyData[9] |= 4;
+      if (problem === "spent-allowance") policyData.writeBigUInt64LE(1n, 226);
+      if (problem === "mismatch") policyData[186] ^= 1;
+      if (problem === "disabled") process.env.AUTOMATION_ENABLED = "false";
+      if (problem === "stale-revision")
+        await pool.query(
+          `UPDATE ${table("automation_strategies")} SET revision=revision+1 WHERE id=$1`,
+          [strategy.id],
+        );
+      await confirmInitialization();
+      const list = await listAutomations(account);
+      expect(list.strategies[0].runtime.status).toBe("draft");
+      expect(list.vaultRequests[0].activation.status).toBe(
+        problem === "stale-revision" ? "cancelled" : "pending",
+      );
+      expect(list.vaultRequests[0].activation.error).toBeTruthy();
+    });
+    it("honours cancellation queued while confirmation holds the strategy lock", async () => {
+      const { account, strategy, prepared } = await pendingActivation();
+      vaultPresent = true;
+      await pool.query(
+        `UPDATE ${table("automation_vault_requests")} SET status='confirmed' WHERE id=$1`,
+        [prepared.requestId],
+      );
+      let cancellation: ReturnType<typeof automationCommand> | undefined;
+      balanceObserver = () => {
+        balanceObserver = null;
+        cancellation = automationCommand(account, {
+          type: "stop",
+          id: strategy.id,
+          revision: 0,
+        });
+      };
+      await processAutomationExecutions(1);
+      expect(cancellation).toBeDefined();
+      await cancellation;
+      await processAutomationExecutions(1);
+      expect(
+        (await listAutomations(account)).strategies[0].runtime.status,
+      ).toBe("stopped");
+    });
+    it("partitions strategies, events, intents and vault requests by immutable mode", async () => {
+      const { account, strategy } = await create();
+      await vaultCommand(account, {
+        type: "prepare",
+        id: strategy.id,
+        mode: "wallet",
+      });
+      await automationCommand(account, {
+        type: "create",
+        executionMode: "paper",
+        mode: "paper",
+        definition: { ...strategy.definition, name: "Demo only" },
+      });
+      const all = await listAutomations(account);
+      const paperId = all.strategies.find(
+        (item) => item.executionMode === "paper",
+      )!.id;
+      for (const id of [paperId, strategy.id])
+        await pool.query(
+          `INSERT INTO ${table("automation_intents")}(id,strategy_id,account_id,payload,status) VALUES($1,$2,$3,'{}','confirmed')`,
+          [randomUUID(), id, account],
+        );
+      const demo = await listAutomations(account, pool, "paper");
+      const live = await listAutomations(account, pool, "wallet");
+      expect(demo.strategies).toHaveLength(1);
+      expect(live.strategies).toHaveLength(1);
+      expect(demo.strategies[0].executionMode).toBe("paper");
+      expect(
+        demo.events.every(
+          (event) => event.strategy_id === demo.strategies[0].id,
+        ),
+      ).toBe(true);
+      expect(
+        live.events.every((event) => event.strategy_id === strategy.id),
+      ).toBe(true);
+      expect(demo.intents).toHaveLength(1);
+      expect(demo.intents[0].strategy_id).toBe(paperId);
+      expect(live.intents).toHaveLength(1);
+      expect(live.intents[0].strategy_id).toBe(strategy.id);
+      expect(demo.vaultRequests).toHaveLength(0);
+      expect(live.vaultRequests).toHaveLength(1);
+      await expect(
+        automationCommand(account, {
+          type: "stop",
+          id: strategy.id,
+          revision: 0,
+          mode: "paper",
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+      await expect(
+        vaultCommand(account, {
+          type: "prepare",
+          id: strategy.id,
+          mode: "paper",
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+      await expect(
+        automationCommand(account, {
+          type: "create",
+          executionMode: "wallet",
+          mode: "paper",
+          definition: strategy.definition,
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+    });
+
+    it("recovers an initialized funded vault without another funding transaction", async () => {
+      const { account, strategy } = await create();
+      vaultPresent = true;
+      await expect(
+        vaultCommand(account, {
+          type: "prepare",
+          id: strategy.id,
+          activateAfterConfirmation: true,
+          revision: 0,
+        }),
+      ).resolves.toMatchObject({
+        status: "activated",
+        strategyId: strategy.id,
+      });
+      expect(
+        (await listAutomations(account)).strategies[0].runtime.status,
+      ).toBe("armed");
+      expect(deliveries).toHaveLength(0);
+    });
+    it("retries activation after current funding recovers without another deposit", async () => {
+      const { account } = await pendingActivation();
+      vaultBalance = "0";
+      await confirmInitialization();
+      expect(
+        (await listAutomations(account)).strategies[0].runtime.status,
+      ).toBe("draft");
+      vaultBalance = "100000000000";
+      const sentBefore = deliveries.length;
+      await processAutomationExecutions(1);
+      expect(
+        (await listAutomations(account)).strategies[0].runtime.status,
+      ).toBe("armed");
+      expect(deliveries.length).toBe(sentBefore);
+    });
+    it("checks the full allocation for initial arm but permits resuming after spending", async () => {
+      const { account, strategy } = await create();
+      vaultPresent = true;
+      vaultBalance = "0";
+      await expect(
+        automationCommand(account, {
+          type: "arm",
+          id: strategy.id,
+          revision: 0,
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+      vaultBalance = "10000000";
+      await automationCommand(account, {
+        type: "arm",
+        id: strategy.id,
+        revision: 0,
+      });
+      const paused = await automationCommand(account, {
+        type: "pause",
+        id: strategy.id,
+        revision: 1,
+      });
+      vaultBalance = "0";
+      await expect(
+        automationCommand(account, {
+          type: "resume",
+          id: strategy.id,
+          revision: paused.strategies[0].revision,
+        }),
+      ).resolves.toBeTruthy();
+    });
+
+    it("does not turn legacy confirmed requests into activation consent", async () => {
+      const { account, strategy } = await create();
+      const prepared = (await vaultCommand(account, {
+        type: "prepare",
+        id: strategy.id,
+      })) as { requestId: string; transactionBase64: string };
+      await vaultCommand(account, {
+        type: "submit",
+        id: strategy.id,
+        requestId: prepared.requestId,
+        signedTransaction: sign(prepared.transactionBase64),
+      });
+      await confirmInitialization();
+      expect(
+        (await listAutomations(account)).strategies[0].runtime.status,
+      ).toBe("draft");
+    });
 
     it("restricts new permissions and signing to pilot owners without blocking revocation", async () => {
       const { account, strategy } = await create();

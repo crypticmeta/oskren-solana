@@ -10,6 +10,7 @@ import {
 } from "@solana/kit";
 import {
   automationDefinitionSchema,
+  armAutomation,
   evaluateAutomationPredicate,
   unknownAutomationControls,
   settleAutomationIntent,
@@ -384,14 +385,150 @@ export async function requireAutomationAuthority(
     );
   return { ...details, onChainPolicy: policy };
 }
+/** Initial activation requires the whole promised allocation, not historical deposit evidence. */
+export async function requireAutomationFunding(
+  owner: string,
+  strategy: StoredAutomation,
+  db: Pick<PoolClient, "query"> = pool,
+) {
+  const details = await requireAutomationAuthority(owner, strategy, db);
+  const policy = details.onChainPolicy;
+  const remaining = details.buying
+    ? policy.buyBudget - policy.buySpent
+    : policy.sellBudget - policy.sellSpent;
+  if (remaining < details.total)
+    throw new AppError(
+      409,
+      "The vault no longer permits the full allocation. Create a new strategy; no second deposit was requested.",
+    );
+  const balance = await solanaRpc("getTokenAccountBalance", [
+    details.buying ? details.baseTokenAccount : details.assetTokenAccount,
+    { commitment: "confirmed" },
+  ]);
+  const amount = balance?.value?.amount;
+  if (
+    typeof amount !== "string" ||
+    !/^[0-9]+$/.test(amount) ||
+    BigInt(amount) < details.total
+  )
+    throw new AppError(
+      409,
+      "The vault does not hold the full allocation. Restore its funds before activating; no second deposit was requested.",
+    );
+}
+
+/** Called under the strategy lock, shared by recovery and background confirmation. */
+async function activateConfirmedVault(
+  db: PoolClient,
+  owner: string,
+  strategy: StoredAutomation,
+  request: {
+    id: string;
+    activation: { revision: number; status: string } | null;
+  },
+) {
+  if (request.activation?.status !== "pending") return;
+  if (
+    strategy.revision !== request.activation.revision ||
+    strategy.runtime.status !== "draft"
+  ) {
+    await db.query(
+      `UPDATE ${table("automation_vault_requests")} SET activation=activation || $2::jsonb,updated_at=now() WHERE id=$1`,
+      [
+        request.id,
+        JSON.stringify({
+          status: "cancelled",
+          error:
+            "The strategy changed before activation. Review its current state.",
+        }),
+      ],
+    );
+    return;
+  }
+  await requireAutomationFunding(owner, strategy, db);
+  const runtime = armAutomation(strategy.runtime);
+  await db.query(
+    `UPDATE ${table("automation_strategies")} SET runtime=$2,revision=revision+1,updated_at=now() WHERE id=$1`,
+    [strategy.id, JSON.stringify(runtime)],
+  );
+  await db.query(
+    `UPDATE ${table("automation_vault_requests")} SET activation=activation || '{"status":"activated","error":null}'::jsonb,updated_at=now() WHERE id=$1`,
+    [request.id],
+  );
+  await db.query(
+    `INSERT INTO ${table("automation_events")}(account_id,strategy_id,type,message) VALUES($1,$2,'armed',$3)`,
+    [
+      owner,
+      strategy.id,
+      "Vault allocation and permission verified. Strategy activated and monitoring its start condition.",
+    ],
+  );
+}
+
+async function processPendingActivations(limit: number) {
+  const pending = await pool.query(
+    `SELECT id,strategy_id,account_id FROM ${table("automation_vault_requests")} WHERE status='confirmed' AND activation->>'status'='pending' ORDER BY updated_at LIMIT $1`,
+    [limit],
+  );
+  for (const candidate of pending.rows) {
+    await transaction(async (db) => {
+      // Same order as stop/prepare: strategy first, then request.
+      const selected = await db.query(
+        `SELECT * FROM ${table("automation_strategies")} WHERE id=$1 AND account_id=$2 FOR UPDATE`,
+        [candidate.strategy_id, candidate.account_id],
+      );
+      const requests = await db.query(
+        `SELECT id,activation FROM ${table("automation_vault_requests")} WHERE id=$1 AND status='confirmed' FOR UPDATE`,
+        [candidate.id],
+      );
+      if (
+        !selected.rowCount ||
+        !requests.rowCount ||
+        requests.rows[0].activation?.status !== "pending"
+      )
+        return;
+      const row = selected.rows[0];
+      const strategy: StoredAutomation = {
+        id: row.id,
+        definition: row.definition,
+        runtime: row.runtime,
+        executionMode: row.execution_mode,
+        revision: row.revision,
+        createdAt: String(row.created_at),
+      };
+      try {
+        await activateConfirmedVault(
+          db,
+          candidate.account_id,
+          strategy,
+          requests.rows[0],
+        );
+      } catch (cause) {
+        // No success transition: retry independently of browser lifetime after recovery.
+        const error =
+          cause instanceof AppError
+            ? cause.message
+            : "Activation could not verify vault permission and funds. It will retry.";
+        await db.query(
+          `UPDATE ${table("automation_vault_requests")} SET activation=activation || $2::jsonb,updated_at=now() WHERE id=$1 AND activation->>'status'='pending'`,
+          [candidate.id, JSON.stringify({ error })],
+        );
+      }
+    });
+  }
+}
+
 const setupSchema = z.discriminatedUnion("type", [
   z
     .object({
       type: z.literal("prepare"),
+      mode: z.enum(["paper", "wallet"]).optional(),
       id: z.string().uuid(),
       operation: z
         .enum(["initialize", "revoke", "withdraw_usdc", "withdraw_token"])
         .default("initialize"),
+      activateAfterConfirmation: z.boolean().optional(),
+      revision: z.number().int().nonnegative().optional(),
       amountAtomic: z
         .string()
         .regex(/^[1-9]\d{0,19}$/)
@@ -401,6 +538,7 @@ const setupSchema = z.discriminatedUnion("type", [
   z
     .object({
       type: z.literal("submit"),
+      mode: z.enum(["paper", "wallet"]).optional(),
       id: z.string().uuid(),
       requestId: z.string().uuid().optional(),
       signedTransaction: z.string().max(1800).min(100),
@@ -411,6 +549,12 @@ export async function vaultCommand(owner: string, input: unknown) {
   const command = setupSchema.parse(input);
   if (command.type === "submit") {
     const submitted = await transaction(async (db) => {
+      const selected = await db.query(
+        `SELECT execution_mode,runtime,revision FROM ${table("automation_strategies")} WHERE id=$1 AND account_id=$2 FOR UPDATE`,
+        [command.id, owner],
+      );
+      if (command.mode && selected.rows[0]?.execution_mode !== command.mode)
+        throw new AppError(409, "This strategy belongs to a different mode.");
       const row = await db.query(
         `SELECT * FROM ${table("automation_vault_requests")} WHERE account_id=$1 AND strategy_id=$2 ${command.requestId ? "AND id=$3" : ""} ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
         command.requestId
@@ -439,6 +583,21 @@ export async function vaultCommand(owner: string, input: unknown) {
           vaultAddress: payload.vaultAddress,
         };
       }
+      if (
+        payload.summary?.operation === "initialize" &&
+        (selected.rows[0]?.runtime.status !== "draft" ||
+          (request.activation &&
+            request.activation.revision !== selected.rows[0]?.revision))
+      )
+        throw new AppError(
+          409,
+          "The strategy changed before funding. Review its current state.",
+        );
+      if (request.activation?.status === "cancelled")
+        throw new AppError(
+          409,
+          "Activation was cancelled. This funding transaction will not be submitted.",
+        );
       if (Date.now() > payload.expiresAt)
         throw new AppError(
           409,
@@ -480,6 +639,17 @@ export async function vaultCommand(owner: string, input: unknown) {
       revision: row.revision,
       createdAt: String(row.created_at),
     };
+    if (command.mode && command.mode !== strategy.executionMode)
+      throw new AppError(409, "This strategy belongs to a different mode.");
+    if (
+      command.activateAfterConfirmation &&
+      (command.operation !== "initialize" ||
+        command.revision !== strategy.revision)
+    )
+      throw new AppError(
+        409,
+        "Review the current strategy revision before activating.",
+      );
     if (strategy.executionMode !== "wallet")
       throw new AppError(409, "Demo strategies do not need a funded vault.");
     await assertAutomationNetwork();
@@ -510,6 +680,66 @@ export async function vaultCommand(owner: string, input: unknown) {
           409,
           "Only a draft can receive its initial vault permission.",
         );
+      const prior = await db.query(
+        `SELECT id,status,payload,activation FROM ${table("automation_vault_requests")} WHERE strategy_id=$1 AND payload->'summary'->>'operation'='initialize' AND status IN ('ready','submitted','outcome_unknown','confirmed') ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
+        [strategy.id],
+      );
+      const previous = prior.rows[0];
+      if (
+        previous &&
+        ["submitted", "outcome_unknown"].includes(previous.status)
+      ) {
+        if (command.activateAfterConfirmation && !previous.activation)
+          await db.query(
+            `UPDATE ${table("automation_vault_requests")} SET activation=$2 WHERE id=$1`,
+            [
+              previous.id,
+              JSON.stringify({
+                revision: strategy.revision,
+                status: "pending",
+              }),
+            ],
+          );
+        return {
+          status: "activating" as const,
+          strategyId: strategy.id,
+          requestId: previous.id,
+        };
+      }
+      if (
+        command.activateAfterConfirmation &&
+        previous?.status === "confirmed" &&
+        previous.activation?.status === "pending"
+      )
+        return {
+          status: "activating" as const,
+          strategyId: strategy.id,
+          requestId: previous.id,
+        };
+      if (
+        previous?.status === "ready" &&
+        previous.payload.expiresAt > Date.now() &&
+        previous.activation?.status !== "cancelled"
+      ) {
+        if (command.activateAfterConfirmation && !previous.activation)
+          await db.query(
+            `UPDATE ${table("automation_vault_requests")} SET activation=$2 WHERE id=$1`,
+            [
+              previous.id,
+              JSON.stringify({
+                revision: strategy.revision,
+                status: "pending",
+              }),
+            ],
+          );
+        return {
+          requestId: previous.id,
+          transactionBase64: previous.payload.transactionBase64,
+          vaultAddress: previous.payload.vaultAddress,
+          summary: previous.payload.summary,
+          expiresAt: new Date(previous.payload.expiresAt).toISOString(),
+        };
+      }
       const existing = await solanaRpc("getAccountInfo", [
         details.vaultAddress,
         { encoding: "base64", commitment: "confirmed" },
@@ -523,11 +753,34 @@ export async function vaultCommand(owner: string, input: unknown) {
         existingAccount.data?.[1] === "base64" &&
         typeof existingAccount.data[0] === "string" &&
         Buffer.from(existingAccount.data[0], "base64").length === 0;
-      if (existingAccount && !emptySystemAccount)
-        throw new AppError(
-          409,
-          "This vault is already initialised. Check its permission and arm the strategy; no second deposit was requested.",
+      if (existingAccount && !emptySystemAccount) {
+        if (!command.activateAfterConfirmation)
+          throw new AppError(
+            409,
+            "This vault is already initialised. Check its permission and arm the strategy; no second deposit was requested.",
+          );
+        await requireAutomationFunding(owner, strategy, db);
+        const request = {
+          id: randomUUID(),
+          activation: { revision: strategy.revision, status: "pending" },
+        };
+        await db.query(
+          `INSERT INTO ${table("automation_vault_requests")}(id,strategy_id,account_id,payload,status,activation) VALUES($1,$2,$3,$4,'confirmed',$5)`,
+          [
+            request.id,
+            strategy.id,
+            owner,
+            JSON.stringify({
+              owner: details.owner,
+              vaultAddress: details.vaultAddress,
+              summary: { operation: "initialize", recovered: true },
+            }),
+            JSON.stringify(request.activation),
+          ],
         );
+        await activateConfirmedVault(db, owner, strategy, request);
+        return { status: "activated" as const, strategyId: strategy.id };
+      }
       instructions.push(await buildInitializeInstruction(details.policy));
       instructions.push(
         createTokenAccount(
@@ -598,6 +851,7 @@ export async function vaultCommand(owner: string, input: unknown) {
       identity.owner,
     );
     const requestId = randomUUID();
+    const expiresAt = Date.now() + 60_000;
     const summary = {
       operation: command.operation,
       asset: identity.asset.symbol,
@@ -617,7 +871,7 @@ export async function vaultCommand(owner: string, input: unknown) {
       slippageBps: strategy.definition.execution?.slippageBps ?? 50,
     };
     await db.query(
-      `INSERT INTO ${table("automation_vault_requests")}(id,strategy_id,account_id,payload) VALUES($1,$2,$3,$4)`,
+      `INSERT INTO ${table("automation_vault_requests")}(id,strategy_id,account_id,payload,activation) VALUES($1,$2,$3,$4,$5)`,
       [
         requestId,
         strategy.id,
@@ -628,9 +882,12 @@ export async function vaultCommand(owner: string, input: unknown) {
           owner: identity.owner,
           vaultAddress: identity.vaultAddress,
           messageHash: decoded.messageHash,
-          expiresAt: Date.now() + 60_000,
+          expiresAt,
           summary,
         }),
+        command.activateAfterConfirmation
+          ? JSON.stringify({ revision: strategy.revision, status: "pending" })
+          : null,
       ],
     );
     return {
@@ -638,6 +895,7 @@ export async function vaultCommand(owner: string, input: unknown) {
       transactionBase64: built.transactionBase64,
       vaultAddress: identity.vaultAddress,
       summary,
+      expiresAt: new Date(expiresAt).toISOString(),
     };
   });
 }
@@ -1114,6 +1372,7 @@ export async function processAutomationExecutions(limit = 2) {
   if (!Number.isInteger(limit) || limit < 1 || limit > 100)
     throw new Error("Invalid automation execution batch.");
   await dispatchVaultRequests(limit);
+  await processPendingActivations(limit);
   for (let index = 0; index < limit; index++) {
     const claimed = await transaction(async (db) => {
       const rows = await db.query(

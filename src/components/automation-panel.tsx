@@ -37,6 +37,8 @@ import {
 import type { Command } from "@/client/use-workspace";
 import type { TokenSearchResult } from "@/client/token-search-types";
 import { availableTradeBalances } from "@/client/trade-balances";
+import { activationStatusCopy } from "@/client/activation-status";
+import { tradeAssetDisplay } from "@/client/asset-display";
 import { TokenPicker } from "./token-picker";
 import { jsonRequest } from "@/client/use-workspace";
 import {
@@ -134,6 +136,11 @@ interface AutomationList {
     signature: string | null;
     summary: VaultPreparation["summary"];
     created_at: string;
+    activation?: {
+      revision: number;
+      status: "pending" | "activated" | "cancelled";
+      error?: string | null;
+    };
   }[];
 }
 interface VaultPreparation {
@@ -345,8 +352,8 @@ export function automationSetupName(
   state: Pick<AppState, "assets">,
 ): string {
   const direction = draft.kind === "dca" ? draft.direction : draft.kind;
-  const symbol =
-    state.assets.find((asset) => asset.id === draft.assetId)?.symbol || "token";
+  const asset = state.assets.find((asset) => asset.id === draft.assetId);
+  const symbol = asset ? tradeAssetDisplay(asset).symbol : "token";
   return (
     draft.name.trim() ||
     `${draft.kind === "dca" ? "DCA " : ""}${direction === "buy" ? "Buy" : "Sell"} ${symbol}`
@@ -620,14 +627,19 @@ function actionSummary(
   const action = definition.action;
   const asset = state.assets.find((item) => item.id === action.assetId);
   const direction = action.type === "dca" ? action.direction : action.type;
-  const unit = direction === "buy" ? "USDC" : asset?.symbol || "tokens";
+  const unit =
+    direction === "buy"
+      ? "USDC"
+      : asset
+        ? tradeAssetDisplay(asset).symbol
+        : "tokens";
   const amount = automationAmountLabel(
     action.type === "dca" ? action.installmentAtomic : action.amountAtomic,
     direction === "buy" ? 6 : (asset?.decimals ?? 0),
   );
   const trade =
     direction === "buy"
-      ? `Buy ${asset?.symbol || action.assetId} with ${amount} USDC`
+      ? `Buy ${asset ? tradeAssetDisplay(asset).symbol : action.assetId} with ${amount} USDC`
       : `Sell ${amount} ${unit} for USDC`;
   return `${trade}${action.type === "dca" ? ` every ${action.intervalSeconds / 60} min` : definition.repeat ? " per cycle" : ""}`;
 }
@@ -645,7 +657,7 @@ function budgetSummary(
         action.type === "dca" ? action.budgetAtomic : action.amountAtomic,
       ) * BigInt(definition.repeat?.maxCycles ?? 1)
     ).toString();
-  return `${automationAmountLabel(total, direction === "buy" ? 6 : (asset?.decimals ?? 0))} ${direction === "buy" ? "USDC" : asset?.symbol || "tokens"}`;
+  return `${automationAmountLabel(total, direction === "buy" ? 6 : (asset?.decimals ?? 0))} ${direction === "buy" ? "USDC" : asset ? tradeAssetDisplay(asset).symbol : "tokens"}`;
 }
 
 export function automationTriggerSummary(
@@ -1047,6 +1059,7 @@ export function AutomationPanel({
   const [setup, setSetup] = useState<{
     strategy: StrategyRecord;
     prepared: VaultPreparation;
+    scope: string;
   } | null>(null);
   const [withdrawal, setWithdrawal] = useState<{
     strategy: StrategyRecord;
@@ -1064,12 +1077,26 @@ export function AutomationPanel({
   const activationInFlight = useRef(false);
   const viewedSetupSteps = useRef(new Set<string>());
   const [selectedDraftId, setSelectedDraftId] = useState("");
+  const workspaceScope = useRef("");
+  workspaceScope.current = `${state.ownerId}:${executionMode}:${state.walletAddress || ""}`;
+  useEffect(() => {
+    setSetup(null);
+    setActivationReview(null);
+    setWithdrawal(null);
+    setNotice("");
+    setError("");
+  }, [state.ownerId, executionMode, state.walletAddress]);
   const revision = useRef(0);
   const errorRef = useRef<HTMLParagraphElement>(null);
   const formId = useId();
   const target = state.assets.find((asset) => asset.id === draft.assetId);
   const direction = draft.kind === "dca" ? draft.direction : draft.kind;
-  const unit = direction === "buy" ? "USDC" : target?.symbol || "tokens";
+  const unit =
+    direction === "buy"
+      ? "USDC"
+      : target
+        ? tradeAssetDisplay(target).symbol
+        : "tokens";
   const canExit = direction === "buy";
   const selectionScope = useRef("");
   selectionScope.current = `${draftKey}:${draftId.current}`;
@@ -1121,11 +1148,20 @@ export function AutomationPanel({
 
   const load = useCallback(async () => {
     const current = ++revision.current;
+    const scope = workspaceScope.current;
     try {
-      const next = await jsonRequest<AutomationList>("/api/automations", {
-        signal: AbortSignal.timeout(10000),
-      });
-      if (alive.current && current === revision.current && !mutation.current) {
+      const next = await jsonRequest<AutomationList>(
+        `/api/automations?mode=${executionMode}`,
+        {
+          signal: AbortSignal.timeout(10000),
+        },
+      );
+      if (
+        alive.current &&
+        scope === workspaceScope.current &&
+        current === revision.current &&
+        !mutation.current
+      ) {
         for (const request of next.vaultRequests ?? []) {
           const prior = currentData.current?.vaultRequests?.find(
             (item) => item.id === request.id,
@@ -1150,14 +1186,19 @@ export function AutomationPanel({
         setLoadError("");
       }
     } catch (cause) {
-      if (alive.current && current === revision.current && !mutation.current)
+      if (
+        alive.current &&
+        scope === workspaceScope.current &&
+        current === revision.current &&
+        !mutation.current
+      )
         setLoadError(
           cause instanceof Error
             ? cause.message
             : "Strategies could not be loaded. Try refreshing.",
         );
     }
-  }, []);
+  }, [executionMode]);
   useEffect(() => {
     alive.current = true;
     setData(null);
@@ -1239,17 +1280,22 @@ export function AutomationPanel({
     key: string,
   ): Promise<boolean> {
     if (mutation.current) return false;
+    const scope = workspaceScope.current;
     mutation.current = true;
     ++revision.current;
     setPending(key);
     setError("");
     setNotice("");
     try {
-      const next = await jsonRequest<AutomationList>("/api/automations", {
-        method: "POST",
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(20000),
-      });
+      const next = await jsonRequest<AutomationList>(
+        `/api/automations?mode=${executionMode}`,
+        {
+          method: "POST",
+          body: JSON.stringify({ ...body, mode: executionMode }),
+          signal: AbortSignal.timeout(20000),
+        },
+      );
+      if (scope !== workspaceScope.current) return false;
       const updated = next.strategies.find((item) => item.id === body.id);
       const outcomes: Record<
         string,
@@ -1448,6 +1494,13 @@ export function AutomationPanel({
     const existing = currentData.current?.strategies.find(
       (item) => item.id === draftId.current,
     );
+    if (!existing && expectedRevision.current !== null) {
+      setSaveConflict(true);
+      setSaveStatus(
+        "This saved automation was removed. Start a new draft to use these settings again.",
+      );
+      return null;
+    }
     if (
       existing &&
       (savedDefinition.current === encoded ||
@@ -1474,20 +1527,37 @@ export function AutomationPanel({
       return null;
     }
     const id = draftId.current;
+    const scope = workspaceScope.current;
     mutation.current = true;
     ++revision.current;
     setSaveStatus("Saving…");
     const work = (async () => {
       try {
-        const next = await jsonRequest<AutomationList>("/api/automations", {
-          method: "POST",
-          body: JSON.stringify(
-            existing
-              ? { type: "update", id, revision: existing.revision, definition }
-              : { type: "create", id, definition, executionMode },
-          ),
-          signal: AbortSignal.timeout(20000),
-        });
+        const next = await jsonRequest<AutomationList>(
+          `/api/automations?mode=${executionMode}`,
+          {
+            method: "POST",
+            body: JSON.stringify(
+              existing
+                ? {
+                    type: "update",
+                    mode: executionMode,
+                    id,
+                    revision: existing.revision,
+                    definition,
+                  }
+                : {
+                    type: "create",
+                    id,
+                    definition,
+                    executionMode,
+                    mode: executionMode,
+                  },
+            ),
+            signal: AbortSignal.timeout(20000),
+          },
+        );
+        if (scope !== workspaceScope.current) return null;
         const saved = next.strategies.find((item) => item.id === id);
         if (!saved)
           throw new Error(
@@ -1673,16 +1743,8 @@ export function AutomationPanel({
       }
       setError("");
       if (saved.executionMode === "wallet") {
-        const authorised = currentData.current?.vaultRequests?.some(
-          (request) =>
-            request.strategy_id === saved.id &&
-            request.summary.operation === "initialize" &&
-            request.status === "confirmed",
-        );
-        if (!authorised) {
-          await prepare(saved);
-          return;
-        }
+        await prepare(saved);
+        return;
       }
       if (
         await command(
@@ -1708,25 +1770,47 @@ export function AutomationPanel({
     amountAtomic?: string,
   ) {
     if (mutation.current) return;
+    const scope = workspaceScope.current;
     mutation.current = true;
     ++revision.current;
     setPending(`${strategy.id}:prepare`);
     setError("");
     setNotice("");
     try {
-      const prepared = await jsonRequest<VaultPreparation>(
-        "/api/automation-vault",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            type: "prepare",
-            id: strategy.id,
-            operation,
-            ...(amountAtomic ? { amountAtomic } : {}),
-          }),
-          signal: AbortSignal.timeout(20000),
-        },
-      );
+      const prepared = await jsonRequest<
+        | VaultPreparation
+        | {
+            status: "activated" | "activating";
+            strategyId: string;
+            requestId?: string;
+          }
+      >("/api/automation-vault", {
+        method: "POST",
+        body: JSON.stringify({
+          type: "prepare",
+          id: strategy.id,
+          operation,
+          mode: executionMode,
+          ...(operation === "initialize"
+            ? { activateAfterConfirmation: true, revision: strategy.revision }
+            : {}),
+          ...(amountAtomic ? { amountAtomic } : {}),
+        }),
+        signal: AbortSignal.timeout(20000),
+      });
+      if (scope !== workspaceScope.current) return;
+      if ("status" in prepared) {
+        setNotice(
+          prepared.status === "activated"
+            ? "Monitoring started. You can close this page."
+            : "Confirming funding and checking the allocation. Monitoring has not started yet.",
+        );
+        await load();
+        router.push("/plans");
+        return;
+      }
+      if (!("requestId" in prepared))
+        throw new Error("Activation could not be verified.");
       if (!prepared.requestId || prepared.summary?.operation !== operation)
         throw new Error(
           "The vault review could not be verified. Prepare a fresh transaction before signing.",
@@ -1738,9 +1822,10 @@ export function AutomationPanel({
           ),
         )?.name || "",
       );
-      setSetup({ strategy, prepared });
+      setSetup({ strategy, prepared, scope });
       setWithdrawal(null);
     } catch (cause) {
+      if (scope !== workspaceScope.current) return;
       setError(
         cause instanceof Error
           ? cause.message
@@ -1749,12 +1834,14 @@ export function AutomationPanel({
     } finally {
       mutation.current = false;
       setPending("");
+      if (scope === workspaceScope.current) void load();
     }
   }
   async function approveVault() {
     const selected = wallets.find((wallet) => wallet.name === selectedWallet);
     if (!setup || mutation.current || !state.walletAddress || !selected) return;
     const current = setup;
+    if (current.scope !== workspaceScope.current) return;
     mutation.current = true;
     ++revision.current;
     setPending(`${current.strategy.id}:sign`);
@@ -1772,6 +1859,7 @@ export function AutomationPanel({
         current.prepared.transactionBase64,
         state.walletAddress,
       );
+      if (current.scope !== workspaceScope.current) return;
       const result = await jsonRequest<{ status: string; signature?: string }>(
         "/api/automation-vault",
         {
@@ -1780,11 +1868,13 @@ export function AutomationPanel({
             type: "submit",
             id: current.strategy.id,
             requestId: current.prepared.requestId,
+            mode: executionMode,
             signedTransaction: signed.signedTransaction,
           }),
           signal: AbortSignal.timeout(20000),
         },
       );
+      if (current.scope !== workspaceScope.current) return;
       if (result.status === "confirmed")
         trackVaultConfirmation(
           current.prepared.requestId,
@@ -1795,8 +1885,8 @@ export function AutomationPanel({
       setNotice(
         current.prepared.summary.operation === "initialize"
           ? result.status === "confirmed"
-            ? "Vault authorisation confirmed. You can now activate this strategy."
-            : "Vault authorisation submitted. Wait for confirmation, then activate the strategy. It has not started trading."
+            ? "Funding confirmed. Checking monitoring status…"
+            : "Funding submitted. Monitoring will start after chain confirmation and allocation checks. You can close this page; status is saved in Plans."
           : `${current.prepared.summary.operation === "revoke" ? "Permission revocation" : "Vault withdrawal"} ${result.status === "confirmed" ? "confirmed" : "submitted; wait for chain confirmation"}.`,
       );
       await refresh().catch(() =>
@@ -1805,6 +1895,7 @@ export function AutomationPanel({
         ),
       );
     } catch (cause) {
+      if (current.scope !== workspaceScope.current) return;
       setError(
         cause instanceof Error
           ? cause.message
@@ -1960,14 +2051,73 @@ export function AutomationPanel({
           {notice}
         </p>
       )}
+      {data?.vaultRequests
+        ?.filter(
+          (request) =>
+            request.activation &&
+            (view === "builder"
+              ? request.strategy_id === draftId.current
+              : request.activation.status === "pending"),
+        )
+        .map((request) => (
+          <div
+            key={request.id}
+            className="automation-activation-progress"
+            role="status"
+          >
+            <strong>
+              {
+                activationStatusCopy(
+                  request,
+                  records.find(
+                    (strategy) => strategy.id === request.strategy_id,
+                  )?.runtime.status,
+                ).title
+              }
+            </strong>
+            <p>
+              {
+                activationStatusCopy(
+                  request,
+                  records.find(
+                    (strategy) => strategy.id === request.strategy_id,
+                  )?.runtime.status,
+                ).detail
+              }
+            </p>
+            {request.activation?.status === "pending" && (
+              <button
+                type="button"
+                className="secondary"
+                disabled={!!pending}
+                onClick={() => {
+                  const strategy = records.find(
+                    (s) => s.id === request.strategy_id,
+                  );
+                  if (strategy)
+                    void command(
+                      {
+                        type: "stop",
+                        id: strategy.id,
+                        revision: strategy.revision,
+                      },
+                      `${strategy.id}:stop`,
+                    );
+                }}
+              >
+                Cancel activation
+              </button>
+            )}
+          </div>
+        ))}
       {view === "builder" && editorLocked && (
         <section className="automation-empty" aria-label="Saved automation">
           <h2>{savedEditorStrategy.definition.name}</h2>
           <p>
             {savedEditorStrategy.runtime.status === "draft"
               ? savedAllocationConfirmed
-                ? "Your allocation is confirmed. Activate when you are ready."
-                : "The allocation settings are fixed. Continue authorisation below, or create a new automation to change them."
+                ? "Your allocation is confirmed. Activation checks the funds and starts monitoring."
+                : "Review funding and activate this saved allocation, or create a new automation to change its settings."
               : `This automation is ${savedEditorStrategy.runtime.status === "armed" ? "waiting for its start condition" : savedEditorStrategy.runtime.status.replaceAll("_", " ")}. View its status in Plans.`}
           </p>
           <dl className="automation-review-list">
@@ -2056,38 +2206,9 @@ export function AutomationPanel({
                         ),
                     )
                   }
-                  onClick={async () => {
-                    const confirmed = data?.vaultRequests?.some(
-                      (request) =>
-                        request.strategy_id === savedEditorStrategy.id &&
-                        request.summary.operation === "initialize" &&
-                        request.status === "confirmed",
-                    );
-                    if (confirmed) {
-                      if (
-                        await command(
-                          {
-                            type: "arm",
-                            id: savedEditorStrategy.id,
-                            revision: savedEditorStrategy.revision,
-                          },
-                          `${savedEditorStrategy.id}:arm`,
-                        )
-                      )
-                        router.push("/plans");
-                    } else await prepare(savedEditorStrategy);
-                  }}
+                  onClick={() => void prepare(savedEditorStrategy)}
                 >
-                  {pending
-                    ? "Preparing…"
-                    : data?.vaultRequests?.some(
-                          (request) =>
-                            request.strategy_id === savedEditorStrategy.id &&
-                            request.summary.operation === "initialize" &&
-                            request.status === "confirmed",
-                        )
-                      ? "Activate Live"
-                      : "Review vault authorisation"}
+                  {pending ? "Preparing…" : "Activate Live"}
                 </button>
               )}
             <Link className="button secondary" href="/plans">
@@ -2613,7 +2734,7 @@ export function AutomationPanel({
                   : pending
                     ? "Activating…"
                     : executionMode === "wallet"
-                      ? "Review vault authorisation"
+                      ? "Activate Live"
                       : "Activate Demo"}
               </button>
             </div>
@@ -2668,7 +2789,7 @@ export function AutomationPanel({
         <div className="automation-strategies">
           {!records.length && (
             <div className="automation-empty">
-              <h3>No automations yet</h3>
+              <h3>No {executionMode === "wallet" ? "Live" : "Demo"} plans</h3>
               <p>
                 Create a single trade or DCA to manage its schedule and limits
                 here.
@@ -2676,7 +2797,7 @@ export function AutomationPanel({
               {view === "plans" && (
                 <Link
                   className="button secondary"
-                  href="/rules?surface=actions"
+                  href={`/rules?surface=actions&mode=${executionMode === "wallet" ? "live" : "demo"}`}
                 >
                   Create automation
                 </Link>
@@ -2694,119 +2815,13 @@ export function AutomationPanel({
                   className="automation-status"
                   data-status={strategy.runtime.status}
                 >
-                  {strategy.runtime.status === "armed"
-                    ? "Waiting for start"
-                    : strategy.runtime.status}
+                  {["armed", "running"].includes(strategy.runtime.status)
+                    ? "Monitoring"
+                    : strategy.runtime.status.charAt(0).toUpperCase() +
+                      strategy.runtime.status.slice(1).replaceAll("_", " ")}
                 </span>
-              </div>
-              <dl className="automation-facts">
-                <div>
-                  <dt>Execution</dt>
-                  <dd>
-                    {strategy.executionMode === "wallet"
-                      ? "Live · strategy vault"
-                      : "Demo · simulated"}
-                  </dd>
-                </div>
-                <div>
-                  <dt>Maximum allocation</dt>
-                  <dd>{budgetSummary(strategy.definition, state)}</dd>
-                </div>
-                <div>
-                  <dt>Lifetime</dt>
-                  <dd>
-                    {strategy.definition.expiresAt
-                      ? `Until ${time(strategy.definition.expiresAt)}`
-                      : "No expiry"}
-                  </dd>
-                </div>
-                <div>
-                  <dt>
-                    {strategy.definition.action.type === "dca"
-                      ? "Next installment"
-                      : "Next trade"}
-                  </dt>
-                  <dd>
-                    {strategy.runtime.status === "armed"
-                      ? "Waiting for start"
-                      : strategy.runtime.status === "paused"
-                        ? "Paused"
-                        : strategy.runtime.nextDueAt &&
-                            strategy.runtime.status === "running"
-                          ? time(strategy.runtime.nextDueAt)
-                          : "—"}
-                  </dd>
-                </div>
-              </dl>
-              {strategy.runtime.blockedReason && (
-                <p className="automation-blocked" role="status">
-                  {strategy.runtime.blockedReason}
-                </p>
-              )}
-              {strategy.runtime.pendingIntent && (
-                <p className="automation-hint">
-                  Execution pending. A submitted transaction continues to
-                  reconcile if you pause or stop.
-                </p>
-              )}
-              {strategy.executionMode === "wallet" &&
-                vaultRequests.get(strategy.id) && (
-                  <div className="automation-vault-state" role="status">
-                    <p>
-                      Vault{" "}
-                      {vaultRequests.get(strategy.id)!.summary.operation ===
-                      "initialize"
-                        ? "authorisation"
-                        : vaultRequests.get(strategy.id)!.summary.operation ===
-                            "revoke"
-                          ? "revocation"
-                          : "withdrawal"}{" "}
-                      ·{" "}
-                      {vaultRequests
-                        .get(strategy.id)!
-                        .status.replaceAll("_", " ")}
-                    </p>
-                    {vaultRequests.get(strategy.id)!.signature &&
-                      /^[1-9A-HJ-NP-Za-km-z]{80,90}$/.test(
-                        vaultRequests.get(strategy.id)!.signature!,
-                      ) && (
-                        <a
-                          href={`https://solscan.io/tx/${vaultRequests.get(strategy.id)!.signature}`}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          View transaction
-                        </a>
-                      )}
-                    {vaultRequests.get(strategy.id)!.status === "failed" && (
-                      <p className="automation-hint">
-                        This vault operation failed. Review its transaction
-                        before preparing another request.
-                      </p>
-                    )}
-                  </div>
-                )}
-              <div className="automation-record-actions">
-                {strategy.runtime.status === "draft" && (
-                  <>
-                    <Link
-                      className="button secondary"
-                      href={`/rules?surface=actions&mode=${strategy.executionMode === "wallet" ? "live" : "demo"}&automation=${strategy.id}`}
-                    >
-                      Review / edit
-                    </Link>
-                    {strategy.executionMode === "wallet" && (
-                      <button
-                        type="button"
-                        className="secondary"
-                        disabled={!!pending || !state.walletAddress}
-                        onClick={() => void prepare(strategy)}
-                      >
-                        {pending === `${strategy.id}:prepare`
-                          ? "Preparing…"
-                          : "Authorise vault"}
-                      </button>
-                    )}
+                <div className="automation-row-primary">
+                  {strategy.runtime.status === "draft" ? (
                     <button
                       type="button"
                       disabled={
@@ -2817,135 +2832,242 @@ export function AutomationPanel({
                               vaultRequests.get(strategy.id)?.status || "",
                             )))
                       }
-                      onClick={() => {
-                        setError("");
-                        setActivationReview(strategy);
-                      }}
+                      onClick={() =>
+                        strategy.executionMode === "wallet"
+                          ? void prepare(strategy)
+                          : setActivationReview(strategy)
+                      }
                     >
-                      <Play size={15} aria-hidden="true" />
-                      Activate
+                      {vaultRequests.get(strategy.id)?.activation?.status ===
+                      "pending"
+                        ? ["submitted", "outcome_unknown"].includes(
+                            vaultRequests.get(strategy.id)?.status || "",
+                          )
+                          ? "Confirming funding…"
+                          : "Continue activation"
+                        : "Activate"}
                     </button>
-                  </>
-                )}
-                {["armed", "running"].includes(strategy.runtime.status) && (
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={!!pending}
-                    onClick={() =>
-                      void command(
-                        {
-                          type: "pause",
-                          id: strategy.id,
-                          revision: strategy.revision,
-                        },
-                        `${strategy.id}:pause`,
-                      )
-                    }
-                  >
-                    <Pause size={15} aria-hidden="true" />
-                    Pause
-                  </button>
-                )}
-                {strategy.runtime.status === "paused" && (
-                  <button
-                    type="button"
-                    disabled={!!pending}
-                    onClick={() =>
-                      void command(
-                        {
-                          type: "resume",
-                          id: strategy.id,
-                          revision: strategy.revision,
-                        },
-                        `${strategy.id}:resume`,
-                      )
-                    }
-                  >
-                    <Play size={15} aria-hidden="true" />
-                    Resume
-                  </button>
-                )}
-                {["armed", "running", "paused"].includes(
-                  strategy.runtime.status,
-                ) && (
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={!!pending}
-                    onClick={() =>
-                      setConfirmControl({ strategy, type: "stop" })
-                    }
-                  >
-                    <Square size={15} aria-hidden="true" />
-                    Stop future trades
-                  </button>
-                )}
-                {BigInt(strategy.runtime.positionAtomic) > 0n && (
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={!!pending}
-                    onClick={() =>
-                      setConfirmControl({ strategy, type: "exit" })
-                    }
-                  >
-                    <ArrowUpRight size={15} aria-hidden="true" />
-                    Exit acquired position
-                  </button>
-                )}
-                {strategy.executionMode === "wallet" && (
-                  <>
+                  ) : ["armed", "running", "paused"].includes(
+                      strategy.runtime.status,
+                    ) ? (
                     <button
                       type="button"
                       className="secondary"
-                      disabled={!!pending || !state.walletAddress}
-                      onClick={() => void prepare(strategy, "revoke")}
+                      disabled={!!pending}
+                      onClick={() =>
+                        void command(
+                          {
+                            type:
+                              strategy.runtime.status === "paused"
+                                ? "resume"
+                                : "pause",
+                            id: strategy.id,
+                            revision: strategy.revision,
+                          },
+                          `${strategy.id}:control`,
+                        )
+                      }
                     >
-                      Revoke vault permission
+                      {strategy.runtime.status === "paused"
+                        ? "Resume"
+                        : "Pause"}
                     </button>
-                    <button
-                      type="button"
-                      className="secondary"
-                      disabled={!!pending || !state.walletAddress}
-                      onClick={() => {
-                        setWithdrawalAmount("");
-                        setError("");
-                        setWithdrawal({ strategy, operation: "withdraw_usdc" });
-                      }}
-                    >
-                      Withdraw USDC
-                    </button>
-                    <button
-                      type="button"
-                      className="secondary"
-                      disabled={!!pending || !state.walletAddress}
-                      onClick={() => {
-                        setWithdrawalAmount("");
-                        setError("");
-                        setWithdrawal({
-                          strategy,
-                          operation: "withdraw_token",
-                        });
-                      }}
-                    >
-                      Withdraw{" "}
-                      {state.assets.find(
-                        (asset) =>
-                          asset.id === strategy.definition.action.assetId,
-                      )?.symbol || "tokens"}
-                    </button>
-                  </>
-                )}
+                  ) : null}
+                </div>
               </div>
-              {strategy.executionMode === "wallet" &&
-                strategy.runtime.status === "draft" &&
-                !state.walletAddress && (
-                  <p className="automation-hint">
-                    Verify your wallet in the shared header to authorise this
-                    strategy.
+              <details className="automation-plan-details">
+                <summary>
+                  Details &amp; manage funds{" "}
+                  <ChevronDown size={15} aria-hidden="true" />
+                </summary>
+                <dl className="automation-facts">
+                  <div>
+                    <dt>Start condition</dt>
+                    <dd>
+                      {automationStartSummary(strategy.definition, state)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Execution</dt>
+                    <dd>
+                      {strategy.executionMode === "wallet"
+                        ? "Live · strategy vault"
+                        : "Demo · simulated"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Maximum allocation</dt>
+                    <dd>{budgetSummary(strategy.definition, state)}</dd>
+                  </div>
+                  <div>
+                    <dt>Lifetime</dt>
+                    <dd>
+                      {strategy.definition.expiresAt
+                        ? `Until ${time(strategy.definition.expiresAt)}`
+                        : "No expiry"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>
+                      {strategy.definition.action.type === "dca"
+                        ? "Next installment"
+                        : "Next trade"}
+                    </dt>
+                    <dd>
+                      {strategy.runtime.status === "armed"
+                        ? "Monitoring · waiting for condition"
+                        : strategy.runtime.status === "paused"
+                          ? "Paused"
+                          : strategy.runtime.nextDueAt &&
+                              strategy.runtime.status === "running"
+                            ? time(strategy.runtime.nextDueAt)
+                            : "—"}
+                    </dd>
+                  </div>
+                </dl>
+                {strategy.runtime.blockedReason && (
+                  <p className="automation-blocked" role="status">
+                    {strategy.runtime.blockedReason}
                   </p>
                 )}
+                {strategy.runtime.pendingIntent && (
+                  <p className="automation-hint">
+                    Execution pending. A submitted transaction continues to
+                    reconcile if you pause or stop.
+                  </p>
+                )}
+                {strategy.executionMode === "wallet" &&
+                  vaultRequests.get(strategy.id) && (
+                    <div className="automation-vault-state" role="status">
+                      <p>
+                        Vault{" "}
+                        {vaultRequests.get(strategy.id)!.summary.operation ===
+                        "initialize"
+                          ? "authorisation"
+                          : vaultRequests.get(strategy.id)!.summary
+                                .operation === "revoke"
+                            ? "revocation"
+                            : "withdrawal"}{" "}
+                        ·{" "}
+                        {vaultRequests
+                          .get(strategy.id)!
+                          .status.replaceAll("_", " ")}
+                      </p>
+                      {vaultRequests.get(strategy.id)!.signature &&
+                        /^[1-9A-HJ-NP-Za-km-z]{80,90}$/.test(
+                          vaultRequests.get(strategy.id)!.signature!,
+                        ) && (
+                          <a
+                            href={`https://solscan.io/tx/${vaultRequests.get(strategy.id)!.signature}`}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            View transaction
+                          </a>
+                        )}
+                      {vaultRequests.get(strategy.id)!.status === "failed" && (
+                        <p className="automation-hint">
+                          This vault operation failed. Review its transaction
+                          before preparing another request.
+                        </p>
+                      )}
+                    </div>
+                  )}
+                <div className="automation-record-actions">
+                  {strategy.runtime.status === "draft" && (
+                    <Link
+                      className="button secondary"
+                      href={`/rules?surface=actions&mode=${strategy.executionMode === "wallet" ? "live" : "demo"}&automation=${strategy.id}`}
+                    >
+                      Review / edit
+                    </Link>
+                  )}
+                  {(["armed", "running", "paused"].includes(
+                    strategy.runtime.status,
+                  ) ||
+                    vaultRequests.get(strategy.id)?.activation?.status ===
+                      "pending") && (
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={!!pending}
+                      onClick={() =>
+                        setConfirmControl({ strategy, type: "stop" })
+                      }
+                    >
+                      <Square size={15} aria-hidden="true" />
+                      Stop future trades
+                    </button>
+                  )}
+                  {BigInt(strategy.runtime.positionAtomic) > 0n && (
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={!!pending}
+                      onClick={() =>
+                        setConfirmControl({ strategy, type: "exit" })
+                      }
+                    >
+                      <ArrowUpRight size={15} aria-hidden="true" />
+                      Exit acquired position
+                    </button>
+                  )}
+                  {strategy.executionMode === "wallet" && (
+                    <>
+                      <button
+                        type="button"
+                        className="secondary"
+                        disabled={!!pending || !state.walletAddress}
+                        onClick={() => void prepare(strategy, "revoke")}
+                      >
+                        Revoke vault permission
+                      </button>
+                      <button
+                        type="button"
+                        className="secondary"
+                        disabled={!!pending || !state.walletAddress}
+                        onClick={() => {
+                          setWithdrawalAmount("");
+                          setError("");
+                          setWithdrawal({
+                            strategy,
+                            operation: "withdraw_usdc",
+                          });
+                        }}
+                      >
+                        Withdraw USDC
+                      </button>
+                      <button
+                        type="button"
+                        className="secondary"
+                        disabled={!!pending || !state.walletAddress}
+                        onClick={() => {
+                          setWithdrawalAmount("");
+                          setError("");
+                          setWithdrawal({
+                            strategy,
+                            operation: "withdraw_token",
+                          });
+                        }}
+                      >
+                        Withdraw{" "}
+                        {state.assets.find(
+                          (asset) =>
+                            asset.id === strategy.definition.action.assetId,
+                        )?.symbol || "tokens"}
+                      </button>
+                    </>
+                  )}
+                </div>
+                {strategy.executionMode === "wallet" &&
+                  strategy.runtime.status === "draft" &&
+                  !state.walletAddress && (
+                    <p className="automation-hint">
+                      Verify your wallet in the shared header to authorise this
+                      strategy.
+                    </p>
+                  )}
+              </details>
             </article>
           ))}
         </div>
@@ -3046,7 +3168,7 @@ export function AutomationPanel({
           </dl>
           <p className="automation-hint">
             {activationReview.executionMode === "wallet"
-              ? "Review and authorise the vault before activating real trading. Saving changes grants no trading permission."
+              ? "Approve the allocation in your wallet. Monitoring starts automatically after funding confirms and the allocation is checked."
               : "Activation starts monitoring your conditions. Any resulting trades are simulated."}
           </p>
           <div className="form-actions">
@@ -3067,7 +3189,7 @@ export function AutomationPanel({
               }
               onClick={async () => {
                 const strategy = activationReview;
-                if (needsVaultReview) {
+                if (strategy.executionMode === "wallet") {
                   setActivationReview(null);
                   await prepare(strategy);
                 } else if (
@@ -3089,7 +3211,7 @@ export function AutomationPanel({
               {pending
                 ? "Activating…"
                 : needsVaultReview
-                  ? "Review vault authorisation"
+                  ? "Activate Live"
                   : activationReview.executionMode === "wallet"
                     ? "Activate Live"
                     : "Activate Demo"}
@@ -3101,7 +3223,7 @@ export function AutomationPanel({
         <Modal
           title={
             setup.prepared.summary.operation === "initialize"
-              ? "Authorise unattended trading"
+              ? "Activate automation"
               : setup.prepared.summary.operation === "revoke"
                 ? "Revoke vault trading permission"
                 : "Withdraw from your strategy vault"
@@ -3117,7 +3239,7 @@ export function AutomationPanel({
         >
           <p className="automation-review-intro">
             {setup.prepared.summary.operation === "initialize"
-              ? "Review this allocation before signing. After confirmation and activation, the server can trade within the vault’s permissions while your browser is closed."
+              ? "Review the allocation and fees, then approve the funding transaction in your wallet. Monitoring starts automatically after confirmation and allocation checks. You can then close the app."
               : setup.prepared.summary.operation === "revoke"
                 ? "This owner-signed transaction revokes the executor’s trading permission. Previously submitted trades may settle before revocation confirms."
                 : "This owner-signed transaction returns the specified assets from your vault to your verified wallet. Trading permission must be revoked first."}
@@ -3207,7 +3329,7 @@ export function AutomationPanel({
               {pending
                 ? "Awaiting wallet and submission…"
                 : setup.prepared.summary.operation === "initialize"
-                  ? "Approve strategy allocation"
+                  ? "Approve funding & activate"
                   : setup.prepared.summary.operation === "revoke"
                     ? "Sign permission revocation"
                     : "Sign vault withdrawal"}
