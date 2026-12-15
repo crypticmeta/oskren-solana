@@ -924,3 +924,32 @@
 .execution-reserve-summary {
   margin-block: 16px;
 }
+
+.compact-activation-review .compact-trade-summary {
+  font-size: 16px;
+  line-height: 1.55;
+  font-weight: 550;
+  margin: 4px 0 18px;
+}
+.compact-reserve {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  align-items: baseline;
+  font-size: 14px;
+}
+.compact-reserve strong {
+  font-variant-numeric: tabular-nums;
+}
+.compact-review-details {
+  margin-top: 18px;
+}
+.compact-activation-review .form-actions,
+.compact-activation-review .automation-record-actions {
+  margin-top: 22px;
+  border-top: 0;
+  padding-top: 0;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}

@@ -9,15 +9,11 @@ export function ExecutionReserveLine({ lamports }: { lamports?: string }) {
     <div className="execution-reserve-summary">
       <dl className="automation-review-facts">
         <div>
-          <dt>Refundable execution reserve</dt>
+          <dt>Execution reserve</dt>
           <dd>{number(quantity(lamports, 9), 9)} SOL</dd>
         </div>
       </dl>
-      <p className="automation-hint">
-        Covers automatic transaction fees, including on-chain failed attempts.
-        Oskren holds this SOL separately from your trading vault. Unused SOL can
-        be refunded. Execution pauses when the reserve runs low.
-      </p>
+      <p className="automation-hint">Unused SOL is refundable.</p>
     </div>
   );
 }
@@ -28,7 +24,11 @@ import type {
   ExecutionBudgetRequest,
 } from "@/core/execution-budget";
 import { jsonRequest } from "@/client/use-workspace";
-import { detectWallets, signSwapTransaction } from "@/client/wallet";
+import {
+  detectWallets,
+  resolveConnectedWallet,
+  signSwapTransaction,
+} from "@/client/wallet";
 import { Modal } from "./modal";
 import { ChevronDown } from "lucide-react";
 
@@ -90,7 +90,6 @@ export function ExecutionBudgetPanel({
   const [error, setError] = useState("");
   const [statusError, setStatusError] = useState("");
   const [notice, setNotice] = useState("");
-  const [walletName, setWalletName] = useState("");
   const operation = useRef(false);
   const retained = useRef<Preparation | null>(null);
   const generation = useRef(0);
@@ -204,11 +203,6 @@ export function ExecutionBudgetPanel({
       });
       if (captured !== generation.current) return;
       setReview(next);
-      setWalletName(
-        detectWallets().find((w) =>
-          w.wallet.accounts.some((a) => a.address === walletAddress),
-        )?.name || "",
-      );
     } catch (cause) {
       if (captured === generation.current)
         setError(
@@ -241,9 +235,9 @@ export function ExecutionBudgetPanel({
       let body: object;
       if (current.operation === "topup") {
         if (!signed.current) {
-          const wallet = detectWallets().find((w) => w.name === walletName);
+          const wallet = resolveConnectedWallet(detectWallets(), walletAddress);
           if (!wallet || !current.transactionBase64)
-            throw Error("Choose your verified wallet.");
+            throw Error("Reconnect your wallet using the wallet button above.");
           const result = await signSwapTransaction(
             wallet.wallet,
             current.transactionBase64,
@@ -293,7 +287,6 @@ export function ExecutionBudgetPanel({
     }
   }
   const sol = (value: string) => `${number(quantity(value, 9), 9)} SOL`;
-  const wallets = detectWallets();
   if (!budget)
     return error || statusError ? (
       <p className="field-error" role="alert">
@@ -441,29 +434,10 @@ export function ExecutionBudgetPanel({
               ? "The refund goes only to your verified wallet. Submitted trades must settle before their reserved fees become refundable."
               : "This approval adds SOL for automatic transaction fees. Unused credit remains refundable."}
           </p>
-          {review.operation === "topup" && (
-            <label className="automation-wallet-choice">
-              Wallet
-              <select
-                value={walletName}
-                disabled={pending || !!signed.current}
-                onChange={(event) => setWalletName(event.target.value)}
-              >
-                <option value="">Choose your verified wallet</option>
-                {wallets.map((w) => (
-                  <option key={w.name} value={w.name}>
-                    {w.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
           <div className="form-actions">
             <button
               type="button"
-              disabled={
-                pending || (review.operation === "topup" && !walletName)
-              }
+              disabled={pending}
               onClick={() => void approve()}
             >
               {pending

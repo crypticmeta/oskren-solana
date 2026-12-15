@@ -17,6 +17,7 @@ import {
   detectWallets,
   subscribeWallets,
   signSwapTransactions,
+  resolveConnectedWallet,
   type WalletDescriptor,
 } from "./wallet";
 
@@ -215,9 +216,7 @@ export function useGraphVault({
       if (next.group && next.transactions?.length) {
         setReview({ group: next.group, transactions: next.transactions });
         setSelectedWallet(
-          wallets.find((w) =>
-            w.wallet.accounts.some((a) => a.address === walletAddress),
-          )?.name || "",
+          resolveConnectedWallet(wallets, walletAddress)?.name || "",
         );
       } else setReview(null);
       await notifyWorkspace(captured);
@@ -245,8 +244,15 @@ export function useGraphVault({
     setError("");
     try {
       if (!signedBatch.current) {
-        const wallet = wallets.find((w) => w.name === selectedWallet);
-        if (!wallet) throw new Error("Choose your verified wallet.");
+        const wallet = resolveConnectedWallet(
+          wallets,
+          walletAddress,
+          selectedWallet,
+        );
+        if (!wallet)
+          throw new Error(
+            "Reconnect your verified wallet before approving funding.",
+          );
         if (
           current.transactions.some(
             (t) => t.expiresAt && Date.now() >= Date.parse(t.expiresAt),

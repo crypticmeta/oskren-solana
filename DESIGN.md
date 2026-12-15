@@ -5,6 +5,10 @@ description: A clean SaaS workspace for composing and reviewing Solana trade rul
 
 # Oskren design system
 
+## Compact activation review — 15 December 2026
+
+Operate refinement: use the already connected, verified wallet automatically. Review the rule once, its allocation and the execution reserve, then offer one primary approval action. Keep custody, slippage, account rent, expiry and vault addresses in one collapsed Details disclosure. Preserve exact transaction validation, pending-state truth and recovery; a shorter review must not broaden spending authority. Show the localhost preview before any deployment.
+
 ## Public Live activation and execution reserve — 15 December 2026
 
 This refinement is an Operate flow. Retain the existing palette, typography, orca, native controls and visual editor default. Remove the Demo switch and sample holdings from the public product. Guests can inspect real market data and compose drafts; wallet verification, funded allocations and explicit owner approval remain required.

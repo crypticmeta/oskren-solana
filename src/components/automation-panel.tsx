@@ -44,6 +44,7 @@ import { jsonRequest } from "@/client/use-workspace";
 import {
   detectWallets,
   signSwapTransaction,
+  resolveConnectedWallet,
   subscribeWallets,
   type WalletDescriptor,
 } from "@/client/wallet";
@@ -1104,7 +1105,6 @@ export function AutomationPanel({
     type: "exit" | "stop";
   } | null>(null);
   const [wallets, setWallets] = useState<WalletDescriptor[]>([]);
-  const [selectedWallet, setSelectedWallet] = useState("");
   const alive = useRef(true);
   const mutation = useRef(false);
   const activationInFlight = useRef(false);
@@ -1862,13 +1862,6 @@ export function AutomationPanel({
         throw new Error(
           "The vault review could not be verified. Prepare a fresh transaction before signing.",
         );
-      setSelectedWallet(
-        wallets.find((wallet) =>
-          wallet.wallet.accounts.some(
-            (account) => account.address === state.walletAddress,
-          ),
-        )?.name || "",
-      );
       setSetup({ strategy, prepared, scope });
       setWithdrawal(null);
     } catch (cause) {
@@ -1885,8 +1878,7 @@ export function AutomationPanel({
     }
   }
   async function approveVault() {
-    const selected = wallets.find((wallet) => wallet.name === selectedWallet);
-    if (!setup || mutation.current || !state.walletAddress || !selected) return;
+    if (!setup || mutation.current || !state.walletAddress) return;
     const current = setup;
     if (current.scope !== workspaceScope.current) return;
     mutation.current = true;
@@ -1894,6 +1886,11 @@ export function AutomationPanel({
     setPending(`${current.strategy.id}:sign`);
     setError("");
     try {
+      const selected = resolveConnectedWallet(wallets, state.walletAddress);
+      if (!selected)
+        throw new Error(
+          "Reconnect your verified wallet in the header, then try again.",
+        );
       if (
         current.prepared.expiresAt &&
         Date.now() >= Date.parse(current.prepared.expiresAt)
@@ -3357,7 +3354,7 @@ export function AutomationPanel({
         <Modal
           title={
             setup.prepared.summary.operation === "initialize"
-              ? "Activate automation"
+              ? "Activate plan"
               : setup.prepared.summary.operation === "revoke"
                 ? "Revoke vault trading permission"
                 : "Withdraw from your strategy vault"
@@ -3369,129 +3366,98 @@ export function AutomationPanel({
           }}
           preventClose={!!pending}
           error={error}
-          className="automation-vault-review"
+          className="automation-vault-review compact-activation-review"
         >
-          <p className="automation-review-intro">
+          <p className="compact-trade-summary">
             {setup.prepared.summary.operation === "initialize"
-              ? "Review the allocation and fees, then approve the funding transaction in your wallet. Monitoring starts automatically after confirmation and allocation checks. You can then close the app."
+              ? actionSummary(setup.strategy.definition, state)
               : setup.prepared.summary.operation === "revoke"
-                ? "This owner-signed transaction revokes the executor’s trading permission. Previously submitted trades may settle before revocation confirms."
-                : "This owner-signed transaction returns the specified assets from your vault to your verified wallet. Trading permission must be revoked first."}
-          </p>
-          <dl className="automation-review-facts">
-            <div>
-              <dt>Strategy</dt>
-              <dd>{setup.strategy.definition.name}</dd>
-            </div>
-            <div>
-              <dt>Action</dt>
-              <dd>{actionSummary(setup.strategy.definition, state)}</dd>
-            </div>
-            <div>
-              <dt>
-                {setup.prepared.summary.operation.startsWith("withdraw")
-                  ? "Withdrawal amount"
-                  : "Maximum input allocation"}
-              </dt>
-              <dd>
-                {setup.prepared.summary.operation === "revoke"
-                  ? "No funds transferred"
-                  : `${automationAmountLabel(setup.prepared.summary.inputAmountAtomic, setup.prepared.summary.inputDecimals)} ${automationVaultTransferDisplay(setup.strategy.definition, setup.prepared.summary.operation, state, setup.prepared.summary.inputSymbol).symbol}`}
-              </dd>
-            </div>
-            <div>
-              <dt>Slippage limit</dt>
-              <dd>
-                {number(
-                  new Exact(setup.prepared.summary.slippageBps)
-                    .div(100)
-                    .toFixed(),
-                  2,
-                )}
-                %
-              </dd>
-            </div>
-            <div>
-              <dt>Permission lifetime</dt>
-              <dd>
-                {setup.prepared.summary.expiresAt
-                  ? time(setup.prepared.summary.expiresAt)
-                  : "No expiry · revoke from your vault"}
-              </dd>
-            </div>
-            <div>
-              <dt>Your strategy vault</dt>
-              <dd className="automation-address">
-                {setup.prepared.vaultAddress}
-              </dd>
-            </div>
-          </dl>
-          {setup.prepared.summary.operation === "initialize" && (
-            <ExecutionReserveLine
-              lamports={setup.prepared.summary.executionBudgetLamports}
-            />
-          )}
-          <p className="automation-hint">
-            {setup.prepared.summary.operation === "initialize"
-              ? "Signing grants trading authority and transfers the displayed allocation. Saving a draft or signing in grants no spending permission."
-              : "Only your verified owner wallet can authorise this operation. Confirm the operation and amount in your wallet."}
+                ? "Stop this vault’s trading permission."
+                : `${automationAmountLabel(setup.prepared.summary.inputAmountAtomic, setup.prepared.summary.inputDecimals)} ${automationVaultTransferDisplay(setup.strategy.definition, setup.prepared.summary.operation, state, setup.prepared.summary.inputSymbol).symbol} → your wallet`}
           </p>
           {setup.prepared.summary.operation === "initialize" && (
-            <p className="automation-hint">
-              The execution reserve is included in this approval. Your wallet
-              also shows the funding transaction’s network fee and account rent.
-            </p>
+            <>
+              <p className="automation-hint">
+                {automationStartSummary(setup.strategy.definition, state)}
+              </p>
+              <ExecutionReserveLine
+                lamports={setup.prepared.summary.executionBudgetLamports}
+              />
+            </>
           )}
-          {automationVaultTransferDisplay(
-            setup.strategy.definition,
-            setup.prepared.summary.operation,
-            state,
-          ).note && (
+          <details className="automation-advanced compact-review-details">
+            <summary>
+              Details <ChevronDown size={17} aria-hidden="true" />
+            </summary>
             <p className="automation-hint">
-              {
-                automationVaultTransferDisplay(
-                  setup.strategy.definition,
-                  setup.prepared.summary.operation,
-                  state,
-                ).note
-              }
+              {setup.prepared.summary.operation === "initialize"
+                ? "Funding authorises automatic trades after confirmation. Trading funds stay in your vault. Oskren holds the SOL reserve for network fees, including failed attempts. Your wallet shows funding fees and account rent."
+                : setup.prepared.summary.operation === "revoke"
+                  ? "Revocation prevents new trades. Previously submitted transactions may still settle."
+                  : "Funds return only to your verified wallet. Trading permission must be revoked before withdrawal."}
             </p>
-          )}
-          <label className="automation-wallet-choice">
-            Wallet
-            <select
-              value={selectedWallet}
-              disabled={!!pending}
-              onChange={(event) => setSelectedWallet(event.target.value)}
-            >
-              <option value="">Choose your verified wallet</option>
-              {wallets.map((wallet) => (
-                <option key={wallet.name} value={wallet.name}>
-                  {wallet.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <p className="automation-hint">
-            Expected owner: {shortAddress(state.walletAddress || "")}
-          </p>
+            <dl className="automation-review-facts">
+              <div>
+                <dt>Slippage limit</dt>
+                <dd>
+                  {number(
+                    new Exact(setup.prepared.summary.slippageBps)
+                      .div(100)
+                      .toFixed(),
+                    2,
+                  )}
+                  %
+                </dd>
+              </div>
+              <div>
+                <dt>Permission lifetime</dt>
+                <dd>
+                  {setup.prepared.summary.expiresAt
+                    ? time(setup.prepared.summary.expiresAt)
+                    : "No expiry · revoke when needed"}
+                </dd>
+              </div>
+              <div>
+                <dt>Owner</dt>
+                <dd>{shortAddress(state.walletAddress || "")}</dd>
+              </div>
+            </dl>
+            <p className="automation-address">{setup.prepared.vaultAddress}</p>
+            {automationVaultTransferDisplay(
+              setup.strategy.definition,
+              setup.prepared.summary.operation,
+              state,
+              setup.prepared.summary.inputSymbol,
+            ).note && (
+              <p className="automation-hint">
+                {
+                  automationVaultTransferDisplay(
+                    setup.strategy.definition,
+                    setup.prepared.summary.operation,
+                    state,
+                    setup.prepared.summary.inputSymbol,
+                  ).note
+                }
+              </p>
+            )}
+          </details>
           <div className="automation-record-actions">
             <button
               type="button"
-              disabled={!!pending || !selectedWallet}
+              disabled={!!pending}
               onClick={() => void approveVault()}
             >
               {pending
                 ? "Awaiting wallet and submission…"
                 : setup.prepared.summary.operation === "initialize"
-                  ? "Approve funding & activate"
+                  ? "Approve & activate"
                   : setup.prepared.summary.operation === "revoke"
                     ? "Sign permission revocation"
                     : "Sign vault withdrawal"}
             </button>
             <button
               type="button"
-              className="secondary"
+              className="text-button"
               disabled={!!pending}
               onClick={() => {
                 setSetup(null);

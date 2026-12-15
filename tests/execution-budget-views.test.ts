@@ -7,15 +7,13 @@ import {
   executionBudgetNetworkFeeLabel,
 } from "../src/components/execution-budget";
 describe("execution reserve disclosure", () => {
-  it("discloses exact SOL, service custody and failed-attempt costs before approval", () => {
+  it("keeps the reserve summary to the exact amount and refundability", () => {
     const html = renderToStaticMarkup(
       createElement(ExecutionReserveLine, { lamports: "1000000" }),
     );
     expect(html).toContain("0.001");
-    expect(html).toContain("Refundable execution reserve");
-    expect(html).toContain("Oskren holds this SOL separately");
-    expect(html).toContain("on-chain failed attempts");
-    expect(html).toContain("Execution pauses");
+    expect(html).toContain("Execution reserve");
+    expect(html).toContain("Unused SOL is refundable.");
   });
   it("does not claim a reserve transfer for graph members that allocate zero", () => {
     expect(

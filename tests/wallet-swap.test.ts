@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   address,
   getCompiledTransactionMessageEncoder,
+  getCompiledTransactionMessageDecoder,
   getTransactionDecoder,
   getTransactionEncoder,
   type Transaction,
@@ -17,6 +18,8 @@ vi.mock("@wallet-standard/app", () => ({
 import {
   signSwapTransaction,
   signSwapTransactions,
+  resolveConnectedWallet,
+  describeWalletTransactionChange,
 } from "../src/client/wallet";
 
 function fixture() {
@@ -237,6 +240,89 @@ describe("Graph funding batch approval", () => {
     ]);
     await expect(
       signSwapTransactions(wallet, [transaction, transaction], owner),
+    ).rejects.toThrow("changed the swap transaction");
+  });
+});
+
+describe("Connected signing provider resolution", () => {
+  it("uses only the exact connected verified owner, irrespective of registry order", () => {
+    const first = fixture(),
+      correct = fixture();
+    const descriptors = [first, correct].map(({ wallet }) => ({
+      wallet,
+      name: wallet.name,
+      icon: wallet.icon,
+    }));
+    expect(resolveConnectedWallet(descriptors, correct.owner)?.wallet).toBe(
+      correct.wallet,
+    );
+    expect(resolveConnectedWallet(descriptors, undefined)).toBeUndefined();
+    expect(
+      resolveConnectedWallet(
+        descriptors,
+        bs58.encode(nacl.sign.keyPair().publicKey),
+      ),
+    ).toBeUndefined();
+  });
+  it("rejects a claimed owner with inconsistent public key or wrong chain", () => {
+    const { wallet, owner } = fixture();
+    const a = wallet.accounts[0];
+    Object.defineProperty(wallet, "accounts", {
+      value: [{ ...a, publicKey: nacl.sign.keyPair().publicKey }],
+    });
+    expect(
+      resolveConnectedWallet(
+        [{ wallet, name: wallet.name, icon: wallet.icon }],
+        owner,
+      ),
+    ).toBeUndefined();
+  });
+  it("classifies Phantom-style compute budget additions without accepting changed messages", async () => {
+    const { wallet, owner, transaction, sign } = fixture();
+    const original = getTransactionDecoder().decode(
+      Buffer.from(transaction, "base64"),
+    );
+    const decoded = getCompiledTransactionMessageDecoder().decode(
+      original.messageBytes,
+    );
+    if (decoded.version !== 0) throw Error("fixture");
+    const message = getCompiledTransactionMessageEncoder().encode({
+      ...decoded,
+      header: {
+        ...decoded.header,
+        numReadonlyNonSignerAccounts:
+          decoded.header.numReadonlyNonSignerAccounts + 1,
+      },
+      staticAccounts: [
+        ...decoded.staticAccounts,
+        address("ComputeBudget111111111111111111111111111111"),
+      ],
+      instructions: [
+        {
+          programAddressIndex: decoded.staticAccounts.length,
+          data: new Uint8Array([2, 160, 134, 1, 0]),
+        },
+        ...decoded.instructions,
+      ],
+    });
+    expect(
+      describeWalletTransactionChange(
+        new Uint8Array(original.messageBytes),
+        new Uint8Array(message),
+      ),
+    ).toContain("compute-budget");
+    sign.mockResolvedValueOnce([
+      {
+        signedTransaction: new Uint8Array(
+          getTransactionEncoder().encode({
+            ...original,
+            messageBytes: message,
+          } as Transaction),
+        ),
+      },
+    ]);
+    await expect(
+      signSwapTransaction(wallet, transaction, owner),
     ).rejects.toThrow("changed the swap transaction");
   });
 });

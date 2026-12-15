@@ -76,6 +76,24 @@ export async function unsignedVaultTransaction(
   instructions: Instruction[],
   lookup: Record<string, string[]> = {},
 ) {
+  // Phantom adds priority instructions to unsigned dApp messages unless a unit
+  // limit is explicit. Pin our reviewed fee policy so signing preserves exact bytes.
+  const computeProgram = address("ComputeBudget111111111111111111111111111111");
+  const hasUnitLimit = instructions.some(
+    (ix) => ix.programAddress === computeProgram && ix.data?.[0] === 2,
+  );
+  if (!hasUnitLimit) {
+    const limit = Buffer.alloc(5);
+    limit[0] = 2;
+    limit.writeUInt32LE(1_400_000, 1);
+    const price = Buffer.alloc(9);
+    price[0] = 3;
+    instructions = [
+      { programAddress: computeProgram, data: limit },
+      { programAddress: computeProgram, data: price },
+      ...instructions,
+    ];
+  }
   const latest = await solanaRpc("getLatestBlockhash", [
     { commitment: "confirmed" },
   ]);

@@ -34,6 +34,8 @@ export interface WalletDescriptor {
   readonly wallet: Wallet;
 }
 
+const preferredConnectedWallets = new Map<string, Wallet>();
+
 export interface WalletProof {
   readonly address: string;
   readonly signature: string;
@@ -309,6 +311,86 @@ export function hasWalletAccount(
   );
 }
 
+/** Select only a connected mainnet account matching the server-verified owner. */
+export function resolveConnectedWallet(
+  wallets: readonly WalletDescriptor[],
+  ownerAddress: string | undefined,
+  preferredName?: string,
+): WalletDescriptor | undefined {
+  if (!ownerAddress) return undefined;
+  const matches = wallets.filter(({ wallet }) => {
+    const feature = wallet.features[SolanaSignTransaction] as
+      SolanaSignTransactionFeature[typeof SolanaSignTransaction] | undefined;
+    return (
+      feature?.version === "1.0.0" &&
+      typeof feature.signTransaction === "function" &&
+      feature.supportedTransactionVersions.includes(0) &&
+      wallet.accounts.some((account) => {
+        if (
+          account.address !== ownerAddress ||
+          !account.chains.includes("solana:mainnet") ||
+          !account.features.includes(SolanaSignTransaction)
+        )
+          return false;
+        try {
+          return accountAddress(account) === ownerAddress;
+        } catch {
+          return false;
+        }
+      })
+    );
+  });
+  return (
+    matches.find(
+      (item) => item.wallet === preferredConnectedWallets.get(ownerAddress),
+    ) ||
+    matches.find((item) => item.name === preferredName) ||
+    matches[0]
+  );
+}
+
+/** Safe diagnostics contain change categories only, never transaction bytes. */
+export function describeWalletTransactionChange(
+  originalBytes: Uint8Array,
+  returnedBytes: Uint8Array,
+): string {
+  try {
+    const before = getCompiledTransactionMessageDecoder().decode(originalBytes);
+    const after = getCompiledTransactionMessageDecoder().decode(returnedBytes);
+    const changes: string[] = [];
+    if (before.version !== after.version) changes.push("message-version");
+    if (before.staticAccounts[0] !== after.staticAccounts[0])
+      changes.push("fee-payer");
+    if (before.lifetimeToken !== after.lifetimeToken) changes.push("blockhash");
+    if (
+      JSON.stringify(before.header) !== JSON.stringify(after.header) ||
+      JSON.stringify(before.staticAccounts) !==
+        JSON.stringify(after.staticAccounts)
+    )
+      changes.push("account-layout");
+    if (before.version !== 0 || after.version !== 0)
+      return changes.join(", ") || "unsupported-message-version";
+    const compute = "ComputeBudget111111111111111111111111111111";
+    const beforeCompute = before.instructions.filter(
+      (ix) => before.staticAccounts[ix.programAddressIndex] === compute,
+    ).length;
+    const afterCompute = after.instructions.filter(
+      (ix) => after.staticAccounts[ix.programAddressIndex] === compute,
+    ).length;
+    if (beforeCompute !== afterCompute) changes.push("compute-budget");
+    if (before.instructions.length !== after.instructions.length)
+      changes.push("instruction-count");
+    if (
+      JSON.stringify(before.addressTableLookups) !==
+      JSON.stringify(after.addressTableLookups)
+    )
+      changes.push("address-lookups");
+    return changes.join(", ") || "instruction-data-or-account-indices";
+  } catch {
+    return "unsupported-serialization";
+  }
+}
+
 function requireWallet(wallet: Wallet): asserts wallet is SigningWallet {
   if (typeof window === "undefined")
     throw new Error("Open this page in a browser to connect your wallet.");
@@ -325,7 +407,9 @@ export async function connectWallet(wallet: Wallet): Promise<string> {
   const account = signingAccount(accounts);
   if (!account)
     throw new Error("No Solana account with message signing was authorized.");
-  return accountAddress(account);
+  const ownerAddress = accountAddress(account);
+  preferredConnectedWallets.set(ownerAddress, wallet);
+  return ownerAddress;
 }
 
 /** Obtain a signature only. The server must validate the one-use challenge and proof. */
@@ -376,6 +460,7 @@ export async function connectAndSign(
       "Your wallet account changed during sign-in. Please try again.",
     );
   }
+  preferredConnectedWallets.set(address, wallet);
   return { address, signature: btoa(String.fromCharCode(...proof.signature)) };
 }
 
@@ -463,7 +548,7 @@ export async function signSwapTransactions(
       )
     )
       throw new Error(
-        "The wallet changed the swap transaction. No swap was submitted.",
+        `The wallet changed the swap transaction (${describeWalletTransactionChange(new Uint8Array(original.messageBytes), new Uint8Array(signed.messageBytes))}). No swap was submitted.`,
       );
     if (!wallet.accounts.some((item) => item.address === address))
       throw new Error(
