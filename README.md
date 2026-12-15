@@ -8,9 +8,9 @@ Oskren turns market conditions into funded Solana trades. Watch one token, trade
 
 **Verified mainnet result:** a localhost application and persistent worker completed a real **10 USDC → 61.029093 CARS** purchase. The transaction finalized successfully with a **0.000005 SOL execution fee**. [View the transaction](https://explorer.solana.com/tx/2xacTrj2S9H1kLUA7frgoHJbFceRXYnLiR6gAP83ig2MyL9a7BpetyAbKvivGGGfSitLMEJW6buME8SDpgCdmWp7) · [Read the test and its limits](docs/verification/local-mainnet-cars-2026-12-16.md).
 
-This validates that local flow against mainnet. The last recorded hosted application source is `4b245838f3e70d9272e685e64f858243fc256fd8`; the newer signing-recovery and editable-review changes in this checkout are **not yet deployed**. The test does not establish a successful activation through the production website, a real refund, or broad wallet compatibility. [Verification status](docs/verification/README.md).
+The app and persistent worker are deployed from `da8743c80e103e379ff13e008869b0f64aa247a8`. Both public domains serve the verified release and database/worker health checks pass. The funded test proves the recorded mainnet Buy; production-origin funding, real refunds and broader wallet compatibility remain separate acceptance checks. [Hosted release](docs/verification/hosted-release-2026-12-16.md) · [Verification status](docs/verification/README.md).
 
-The short product demo has been prepared locally; a public video link is pending. Nothing has been submitted or published as part of that preparation.
+[Watch the 36-second product demo](https://x.com/oskrendotspace/status/2132916812182642816). The video shows the actual CARS result and finalized transaction.
 
 ## How it works
 
@@ -131,6 +131,6 @@ Database suites create and remove isolated schemas. They skip without `DATABASE_
 
 Built in December 2026 for the [Long Tail CoinGecko × Superteam hackathon](https://superteam.fun/earn/hackathon/long-tail), targeting [Trading & Financial Markets](https://superteam.fun/earn/listing/long-tail-trading-and-financial-markets-with-coingecko-data). The project combines CoinGecko-backed signals, independent trade actions, a visual editor and form, persistent automation, owner-funded execution budgets and a Solana strategy vault.
 
-The funded result above is a real mainnet transaction. Historical Demo recordings and synthetic fixtures are not presented as funded results. Public video and submission publication remain pending.
+The funded result above is a real mainnet transaction. Historical Demo recordings and synthetic fixtures are not presented as funded results. The public demo is linked above; the owner handles the final hackathon submission.
 
 Product analytics and privacy boundaries are documented in [analytics](docs/analytics.md). Branding remains in `public/brand/oskren/`; component notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

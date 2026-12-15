@@ -2,7 +2,7 @@
 
 A real **10 USDC → 61.029093 CARS** vault Buy has been verified on Solana mainnet through a **localhost application and persistent worker**. The transaction finalized successfully. [Funded test record](local-mainnet-cars-2026-12-16.md) · [Public transaction](https://explorer.solana.com/tx/2xacTrj2S9H1kLUA7frgoHJbFceRXYnLiR6gAP83ig2MyL9a7BpetyAbKvivGGGfSitLMEJW6buME8SDpgCdmWp7).
 
-The scope matters: the latest recorded hosted source is `4b245838f3e70d9272e685e64f858243fc256fd8`. The newer editable-review and signing-recovery changes used locally are pending release. This test does not prove that the current public website completed that activation, that the browser was closed before execution, or that a real refund completed.
+The current [hosted release](hosted-release-2026-12-16.md) serves `da8743c80e103e379ff13e008869b0f64aa247a8` on the application and landing domains, with healthy web, worker and database services. The funded test does not establish production-origin wallet signing, closed-browser execution ordering or a real refund.
 
 ## Current evidence
 
@@ -15,7 +15,7 @@ The scope matters: the latest recorded hosted source is `4b245838f3e70d9272e685e
 | Current UI          | Fresh local graph, compact review, Activity and reserve [screenshots](../screenshots/) use real data. Graph/review presentation captures show an unactivated copy of the tested rule.                               |
 | Program deployment  | [Mainnet deployment record](../strategy-vault-mainnet-deployment-2026-12-15.md) identifies the program and retained upgrade authority. Deployment checks are not independent security certification.                |
 | Public Live budgets | [Dated release record](public-live-budgets-2026-12-15.md) records its named deployed source and unsigned/browser/fixture checks. Its earlier “not yet funded” statements describe that release's verification date. |
-| Video               | A short product demo is prepared locally. A public link, upload and submission remain pending.                                                                                                                  |
+| Video               | [36.3-second public demo](https://x.com/oskrendotspace/status/2132916812182642816) with the real CARS result; video playback was observed on X. Final submission remains the owner’s action.                        |
 
 The public product exposes Live wallet plans only; historical Demo records are retained without being converted to permissions. Dated simulated screenshots and release notes remain historical evidence, not examples of funded execution.
 
