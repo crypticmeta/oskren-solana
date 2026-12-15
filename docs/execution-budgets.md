@@ -1,6 +1,6 @@
 # Execution budgets and refunds
 
-The [public Live release](verification/public-live-budgets-2026-12-15.md) deploys owner-funded execution reserves for public Live plans. App/worker health, public access boundaries and the additive schema have been verified. No funded Jupiter swap or real refund is claimed by this document.
+The [public Live release](verification/public-live-budgets-2026-12-15.md) deploys owner-funded execution reserves for public Live plans. App/worker health, public access boundaries and the additive schema have been verified. That release record did not establish a funded Jupiter swap or real refund. The later [local-mainnet CARS test](verification/local-mainnet-cars-2026-12-16.md) verified one finalized 10 USDC buy receiving 61.029093 CARS and its execution fee accounting. It does not establish a real refund, closed-browser execution or successful production-origin wallet signing.
 
 ## What activation funds
 

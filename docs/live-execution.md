@@ -2,7 +2,7 @@
 
 This document records the legacy per-swap graph approval contract. New Visual and Actions participation uses [owner-controlled strategy vaults](unattended-automation.md) and [owner-funded execution budgets](execution-budgets.md). Existing approval records are retained without conversion into new permissions. Demo references below describe historical behavior; this source revision removes simulated execution from the product, public API and worker.
 
-**Status: implemented, but not tested end to end with a funded wallet.** The behavior below describes the implementation and fixture-tested boundaries, not a verified successful mainnet swap. Demo uses real market observations with simulated execution.
+**Legacy per-swap approval status: implemented, but not tested end to end with a funded wallet.** This document describes the historical owner-approved-per-swap path and its fixture-tested boundaries. It does not describe the current vault activation flow or limit its verification status: the [local-mainnet CARS test](verification/local-mainnet-cars-2026-12-16.md) verified one finalized vault buy spending 10 USDC for 61.029093 CARS. Production-origin wallet signing, closed-browser execution and real refunds remain unverified. Historical Demo used real market observations with simulated execution.
 
 Live execution is designed to buy supported Solana tokens with mainnet USDC or sell supported holdings for USDC. A freeform rule connects signals, price conditions, Boolean operators and Buy/Sell actions. Each plan has a hidden UUID, a label derived from its graph, and a stored execution mode; legacy plans without a mode remain paper plans. Changing the interface mode affects new plans and does not convert existing ones.
 
