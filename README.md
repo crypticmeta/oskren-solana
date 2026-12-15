@@ -6,9 +6,9 @@ Build a flow that watches a market signal, checks your conditions, and buys or s
 
 [Open the app](https://app.oskren.space) · [Website](https://oskren.space) · [Source](https://github.com/crypticmeta/oskren-solana) · [Build updates](https://x.com/oskrendotspace)
 
-> **Current status:** The app, persistent worker and Solana mainnet vault program are deployed. Demo uses real CoinGecko observations and simulated trades; an unattended Demo buy-once execution has been verified. **Real trading remains disabled, and no funded Jupiter swap has been verified.** Start with Demo. [Deployment and verification record](docs/production-release-2026-12-15.md).
+> **Current status:** The app, persistent worker and Solana mainnet vault program are deployed. Demo uses real CoinGecko observations and simulated trades; an unattended Demo buy-once execution has been verified. **Live access is restricted to a private owner pilot; no funded Jupiter swap has been verified.** The funded test is paused while automation setup is simplified. Start with Demo. [Deployment and verification record](docs/production-release-2026-12-15.md).
 
-The visual editor is the default rule-building surface. It connects independent signals, conditions and Buy/Sell actions. The separate Automations editor offers persistent single trades and optional DCA, with lifecycle conditions and a server-side scheduler. Live vault strategies require an explicitly authorised allocation; connecting a wallet grants no spending permission. Read [unattended automation](docs/unattended-automation.md) for operation and recovery.
+The visual editor is the default rule-building surface. It connects independent signals, conditions and Buy/Sell actions. The optional Automations editor walks through **Trade → Trigger → Review** for persistent single trades or DCA. Lifecycle controls and execution overrides are optional. Live vault strategies require an explicitly authorised allocation; connecting a wallet grants no spending permission. Read [unattended automation](docs/unattended-automation.md) for operation and recovery.
 
 ## What you can build
 
@@ -23,12 +23,12 @@ The visual editor is the default rule-building surface. It connects independent 
 
 ### Execution paths
 
-| Path                 | Behaviour                                                                                                                                       | Current verification                                                                           |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Visual editor · Demo | The worker evaluates connected conditions and records simulated one-shot Buy/Sell outcomes.                                                     | Demo save, activation, results and persistence have been exercised.                            |
-| Automations · Demo   | The worker runs single trades or optional DCA with lifecycle conditions and a lifetime budget.                                                  | An unattended buy-once strategy completed exactly one simulated execution without a browser.   |
-| Visual editor · Live | A matching condition creates an action awaiting individual wallet approval before a Jupiter swap can be submitted.                              | Provider/RPC fixtures; funded wallet approval and settlement remain unverified.                |
-| Automations · Live   | The owner signs an immutable vault policy and funds its allocation; a separate worker delegate requests bounded swaps without per-swap prompts. | Mainnet program and bytecode verified; new Live activation is disabled pending a funded pilot. |
+| Path                 | Behaviour                                                                                                                                       | Current verification                                                                                |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Visual editor · Demo | The worker evaluates connected conditions and records simulated one-shot Buy/Sell outcomes.                                                     | Demo save, activation, results and persistence have been exercised.                                 |
+| Automations · Demo   | The worker runs single trades or optional DCA with lifecycle conditions and a lifetime budget.                                                  | An unattended buy-once strategy completed exactly one simulated execution without a browser.        |
+| Visual editor · Live | A matching condition creates an action awaiting individual wallet approval before a Jupiter swap can be submitted.                              | Provider/RPC fixtures; funded wallet approval and settlement remain unverified.                     |
+| Automations · Live   | The owner signs an immutable vault policy and funds its allocation; a separate worker delegate requests bounded swaps without per-swap prompts. | Mainnet program and bytecode verified; private pilot configured, funded execution still unverified. |
 
 All paths use CoinGecko observations. Missing or stale data blocks affected evaluations. The worker never receives the owner's wallet key. Existing plans retain their execution mode and approval requirements; switching editors does not convert a graph plan into a vault strategy.
 
@@ -45,7 +45,7 @@ Each action follows only its connected conditions and triggers once. One branch 
 
 Demo fills use observed token/USD and USDC/USD prices, rounded to token atomic units. They **exclude routing, liquidity constraints, fees, slippage, price impact and network costs**. They are not executable quotes or predictions of real trading performance. Missing or stale prices block the affected evaluation or fill rather than being replaced with invented prices.
 
-For a persistent Demo instead, open [Rules → Automations](https://app.oskren.space/rules?surface=actions), name a Buy once strategy and choose a token and amount. Valid edits save automatically. Choose **Activate**, review the strategy and confirm, then inspect its status and execution in Plans and Activity. The worker continues while the browser is closed. DCA is optional and adds an installment size, interval and lifetime budget.
+For a persistent Demo instead, open [Rules → Automations](https://app.oskren.space/rules?surface=actions). In **Trade**, choose Buy once, Sell once or DCA and enter the token and amount. In **Trigger**, choose whether to start after activation or wait for conditions. **Review** shows the exact allocation, trigger and limits before activation. A name is optional. Back and Edit preserve your entries; valid changes save automatically. Inspect saved strategies and outcomes in Plans and Activity. The worker continues while the browser is closed. DCA is optional and adds an installment size, interval and budget.
 
 ## Drafts and saved graph plans
 

@@ -15,6 +15,48 @@ beforeEach(() => {
   vi.stubGlobal("document", { referrer: "https://x.com/post?wallet=secret" });
 });
 describe("explicit anonymous product analytics", () => {
+  it("records only bounded automation steps and existing execution modes", async () => {
+    const a = await import("../src/client/analytics");
+    for (const mode of ["demo", "live"] as const)
+      for (const step of ["trade", "trigger", "review"] as const)
+        a.track("automation_step_viewed", { mode, step });
+    await a.initializeAnalytics();
+    expect(sdk.track).toHaveBeenCalledTimes(6);
+    expect(sdk.track).toHaveBeenCalledWith("automation_step_viewed", {
+      mode: "live",
+      step: "review",
+      environment: "production",
+      referrer_host: "x.com",
+    });
+  });
+  it("drops free-text step labels, invalid modes and private wizard values", async () => {
+    const a = await import("../src/client/analytics");
+    a.track("automation_step_viewed", {
+      step: "Buy 10 USDC for private-wallet",
+      mode: "wallet",
+      strategy_id: "private-strategy",
+      threshold: "55.76",
+      wallet: "private-wallet",
+      amount: 10,
+      condition: { signal: "solana", threshold: 55.76 },
+    } as never);
+    await a.initializeAnalytics();
+    expect(sdk.track).toHaveBeenCalledWith("automation_step_viewed", {
+      environment: "production",
+      referrer_host: "x.com",
+    });
+    for (const step of ["", "Trade", "review?wallet=private", 2, null, {}])
+      expect(a.safeProperties({ step, mode: "live" } as never)).toEqual({
+        mode: "live",
+      });
+  });
+  it("rejects unregistered wizard event names", async () => {
+    const a = await import("../src/client/analytics");
+    a.track(" automation_step_viewed" as never, { step: "trade" });
+    a.track("automation_step_private-wallet" as never, { step: "review" });
+    await a.initializeAnalytics();
+    expect(sdk.track).not.toHaveBeenCalled();
+  });
   it("drops user identifiers, amounts, free text and invalid enum values", async () => {
     const { safeProperties } = await import("../src/client/analytics");
     expect(

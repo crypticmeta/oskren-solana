@@ -42,8 +42,7 @@ export function RuleWorkspace({
       <div className="rule-surface-heading">
         {!graph && (
           <div>
-            <h1>Rule builder</h1>
-            <p>Choose an action, then define when it runs.</p>
+            <h1>Create automation</h1>
           </div>
         )}
         <div className="segmented" role="group" aria-label="Rule editor">

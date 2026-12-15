@@ -10,7 +10,7 @@ import {
 } from "react";
 import Decimal from "decimal.js";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { track, type AnalyticsEvent } from "@/client/analytics";
 import {
   ArrowDownLeft,
@@ -26,6 +26,7 @@ import {
 import type { AppState } from "@/core/types";
 import {
   automationDefinitionSchema,
+  automationPredicateSchema,
   type AutomationDefinition,
   type AutomationIntent,
   type AutomationPredicate,
@@ -40,7 +41,7 @@ import {
   type WalletDescriptor,
 } from "@/client/wallet";
 import { number, shortAddress, time } from "@/client/format";
-import { usdcAmount } from "@/core/money";
+import { exactPrice, usdcAmount } from "@/core/money";
 import { SegmentedChoice } from "./ui/segmented-choice";
 import { Modal } from "./modal";
 import "./automation-panel.css";
@@ -210,8 +211,11 @@ export function automationHumanToAtomic(
   const amount = new Exact(value.trim()).times(new Exact(10).pow(decimals));
   if (!amount.isInteger())
     throw new Error(`This token supports at most ${decimals} decimal places.`);
-  if (amount.lte(0) || amount.gt("18446744073709551615"))
-    throw new Error("The token amount is outside the supported range.");
+  if (amount.lte(0)) throw new Error("Enter an amount greater than zero.");
+  if (amount.gt("18446744073709551615"))
+    throw new Error(
+      "This amount exceeds the token limit. Enter a smaller amount.",
+    );
   return amount.toFixed(0);
 }
 function utcInput(value: string): string {
@@ -327,6 +331,153 @@ export function automationDefinitionFromDraft(
   }
   return parsed.data;
 }
+export type AutomationSetupStep = 0 | 1 | 2;
+export function automationSetupStep(value: unknown): AutomationSetupStep {
+  return value === 1 || value === 2 ? value : 0;
+}
+export function automationSetupName(
+  draft: AutomationFormDraft,
+  state: Pick<AppState, "assets">,
+): string {
+  const direction = draft.kind === "dca" ? draft.direction : draft.kind;
+  const symbol =
+    state.assets.find((asset) => asset.id === draft.assetId)?.symbol || "token";
+  return (
+    draft.name.trim() ||
+    `${draft.kind === "dca" ? "DCA " : ""}${direction === "buy" ? "Buy" : "Sell"} ${symbol}`
+  );
+}
+export function automationSetupDefinition(
+  draft: AutomationFormDraft,
+  state: Pick<AppState, "assets">,
+): AutomationDefinition {
+  return automationDefinitionFromDraft(
+    { ...draft, name: automationSetupName(draft, state) },
+    state,
+  );
+}
+export function automationConditionIssue(draft: AutomationFormDraft): {
+  slot: ConditionSlot;
+  index: number;
+  field: "threshold" | "after" | "before";
+  message: string;
+} | null {
+  const labels = {
+    start: "Start",
+    runWhile: "Trade while",
+    pause: "Pause",
+    resume: "Resume",
+    stop: "Stop",
+    exit: "Exit",
+  };
+  for (const slot of slots) {
+    if (!draft.groups[slot].enabled) continue;
+    for (const [index, condition] of draft.groups[slot].conditions.entries()) {
+      try {
+        if (
+          automationPredicateSchema.safeParse(conditionFromDraft(condition))
+            .success
+        )
+          continue;
+      } catch {
+        /* Invalid raw dates are reported beside the relevant visible control. */
+      }
+      let field: "threshold" | "after" | "before" = "threshold";
+      let message =
+        condition.kind === "price"
+          ? "Enter a price greater than zero."
+          : "Enter a valid number for the threshold.";
+      if (condition.kind === "schedule") {
+        field = "after";
+        if (condition.after) {
+          try {
+            utcInput(condition.after);
+            field = "before";
+          } catch {
+            field = "after";
+          }
+        } else if (condition.before) field = "before";
+        message =
+          condition.after || condition.before
+            ? "Enter a valid UTC time window with the end after the start."
+            : "Choose a start or end time for this window.";
+      }
+      return {
+        slot,
+        index,
+        field,
+        message: `${labels[slot]} condition ${index + 1}: ${message}`,
+      };
+    }
+  }
+  return null;
+}
+
+export function automationSetupIssue(
+  draft: AutomationFormDraft,
+  state: Pick<AppState, "assets">,
+  step: AutomationSetupStep,
+): string | null {
+  try {
+    const defaults = createAutomationFormDraft(state);
+    if (step === 0) {
+      const asset = state.assets.find(
+        (item) => item.id === draft.assetId && item.canSell && item.mint,
+      );
+      if (!asset) return "Trade token: choose a supported token.";
+      const decimals =
+        (draft.kind === "dca" ? draft.direction : draft.kind) === "buy"
+          ? 6
+          : asset.decimals;
+      try {
+        automationHumanToAtomic(draft.amount, decimals);
+      } catch (cause) {
+        return `Trade amount: ${cause instanceof Error ? cause.message : "Enter an amount."}`;
+      }
+      if (draft.kind === "dca") {
+        try {
+          automationHumanToAtomic(draft.budget, decimals);
+        } catch (cause) {
+          return `Total budget: ${cause instanceof Error ? cause.message : "Enter a budget."}`;
+        }
+        if (new Exact(draft.budget).lt(draft.amount))
+          return "Total budget must cover at least one trade.";
+        if (
+          !/^\d+$/.test(draft.intervalMinutes) ||
+          Number(draft.intervalMinutes) < 1 ||
+          Number(draft.intervalMinutes) > 525600
+        )
+          return "Interval: enter whole minutes between 1 and 525600.";
+      }
+    }
+    if (step !== 0) {
+      const problem = automationConditionIssue(draft);
+      if (problem) return problem.message;
+    }
+    automationSetupDefinition(
+      step === 0
+        ? {
+            ...draft,
+            groups: defaults.groups,
+            startMode: "level",
+            sustainSeconds: "0",
+            expiresAt: "",
+            repeat: false,
+            slippagePercent: defaults.slippagePercent,
+            maxFeeSol: defaults.maxFeeSol,
+            maxInstallments: "",
+          }
+        : draft,
+      state,
+    );
+    return null;
+  } catch (cause) {
+    return cause instanceof Error
+      ? cause.message
+      : "Check this step before continuing.";
+  }
+}
+
 export function automationDraftFromDefinition(
   definition: AutomationDefinition,
   state: Pick<AppState, "assets">,
@@ -469,7 +620,11 @@ function actionSummary(
     action.type === "dca" ? action.installmentAtomic : action.amountAtomic,
     direction === "buy" ? 6 : (asset?.decimals ?? 0),
   );
-  return `${direction === "buy" ? "Buy" : "Sell"} ${asset?.symbol || action.assetId} · ${amount} ${unit}${action.type === "dca" ? ` every ${action.intervalSeconds / 60} min` : " once per cycle"}`;
+  const trade =
+    direction === "buy"
+      ? `Buy ${asset?.symbol || action.assetId} with ${amount} USDC`
+      : `Sell ${amount} ${unit} for USDC`;
+  return `${trade}${action.type === "dca" ? ` every ${action.intervalSeconds / 60} min` : definition.repeat ? " per cycle" : ""}`;
 }
 function budgetSummary(
   definition: AutomationDefinition,
@@ -488,12 +643,111 @@ function budgetSummary(
   return `${automationAmountLabel(total, direction === "buy" ? 6 : (asset?.decimals ?? 0))} ${direction === "buy" ? "USDC" : asset?.symbol || "tokens"}`;
 }
 
+export function automationTriggerSummary(
+  predicate: AutomationPredicate,
+  state: Pick<AppState, "assets">,
+): string {
+  const operator = (value: "gte" | "lte" | "gt" | "lt") =>
+    ({ gte: "at or above", lte: "at or below", gt: "above", lt: "below" })[
+      value
+    ];
+  if (predicate.type === "and" || predicate.type === "or")
+    return `(${predicate.conditions.map((item) => automationTriggerSummary(item, state)).join(predicate.type === "and" ? " and " : " or ")})`;
+  if (predicate.type === "not")
+    return `Not (${automationTriggerSummary(predicate.condition, state)})`;
+  if (predicate.type === "price")
+    return `${state.assets.find((asset) => asset.id === predicate.assetId)?.symbol || predicate.assetId} ${operator(predicate.operator)} ${exactPrice(predicate.threshold)}`;
+  if (predicate.type === "schedule")
+    return [
+      predicate.after ? `From ${predicate.after} UTC` : "",
+      predicate.before ? `Before ${predicate.before} UTC` : "",
+      predicate.weekdays ? `UTC weekdays ${predicate.weekdays.join(", ")}` : "",
+      predicate.startMinuteUtc !== undefined
+        ? `From minute ${predicate.startMinuteUtc} UTC`
+        : "",
+      predicate.endMinuteUtc !== undefined
+        ? `Before minute ${predicate.endMinuteUtc} UTC`
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  if (predicate.type === "metric") {
+    const labels = {
+      marketCapUsd: "Market cap",
+      volume24hUsd: "24-hour volume",
+      liquidityUsd: "Liquidity",
+      strategyPnlPct: "Strategy P&L",
+    };
+    const symbol = predicate.assetId
+      ? state.assets.find((asset) => asset.id === predicate.assetId)?.symbol
+      : undefined;
+    return `${symbol ? `${symbol} ` : ""}${labels[predicate.metric]} ${operator(predicate.operator)} ${predicate.metric === "strategyPnlPct" ? `${exactPrice(predicate.threshold).replace("$", "")}%` : exactPrice(predicate.threshold)}`;
+  }
+  if (predicate.type === "price_change")
+    return `Price change over ${predicate.windowSeconds} seconds ${operator(predicate.operator)} ${exactPrice(predicate.threshold).replace("$", "")}%`;
+  return "Selected conditions";
+}
+export function automationStartSummary(
+  definition: AutomationDefinition,
+  state: Pick<AppState, "assets">,
+): string {
+  const start = definition.start;
+  if (!start) return "After activation";
+  const transition =
+    start.mode === "rising"
+      ? " · When false changes to true"
+      : start.mode === "falling"
+        ? " · When true changes to false"
+        : "";
+  return `${automationTriggerSummary(start.condition, state)}${transition}${start.sustainSeconds ? ` · Must hold for ${start.sustainSeconds} seconds` : ""}`;
+}
+export function automationScheduleSummary(
+  definition: AutomationDefinition,
+): string {
+  const details = [
+    definition.expiresAt ? `Until ${definition.expiresAt} UTC` : "No expiry",
+  ];
+  if (definition.action.type === "dca")
+    details.push(
+      definition.action.maxInstallments
+        ? `Up to ${definition.action.maxInstallments} trades${definition.repeat ? " per cycle" : ""}`
+        : `Until the budget is spent${definition.repeat ? " each cycle" : ""}`,
+    );
+  if (definition.repeat)
+    details.push(
+      `Up to ${definition.repeat.maxCycles} cycles`,
+      `${definition.repeat.cooldownSeconds / 60} min between cycles`,
+    );
+  else if (definition.action.type !== "dca") details.push("Runs once");
+  return details.join(" · ");
+}
+
+export function automationLifecycleSummary(
+  definition: AutomationDefinition,
+  state: Pick<AppState, "assets">,
+): string[] {
+  const rows: string[] = [];
+  if (definition.runWhile)
+    rows.push(
+      `Trade only while ${automationTriggerSummary(definition.runWhile, state)}`,
+    );
+  for (const slot of ["pause", "resume", "stop", "exit"] as const) {
+    const trigger = definition[slot];
+    if (trigger)
+      rows.push(
+        `${{ pause: "Pause", resume: "Resume", stop: "Stop future trades", exit: "Sell acquired position" }[slot]}: ${automationTriggerSummary(trigger.condition, state)}${trigger.mode !== "level" ? ` · ${trigger.mode === "rising" ? "False to true" : "True to false"}` : ""}${trigger.sustainSeconds ? ` · Hold ${trigger.sustainSeconds} seconds` : ""}`,
+      );
+  }
+  return rows;
+}
+
 function ConditionEditor({
   slot,
   label,
   group,
   assets,
   disabled,
+  toggle = true,
   onChange,
 }: {
   slot: ConditionSlot;
@@ -501,6 +755,7 @@ function ConditionEditor({
   group: AutomationConditionGroupDraft;
   assets: AppState["assets"];
   disabled: boolean;
+  toggle?: boolean;
   onChange: (next: AutomationConditionGroupDraft) => void;
 }) {
   const id = useId();
@@ -513,18 +768,26 @@ function ConditionEditor({
     });
   }
   return (
-    <fieldset className="automation-condition-group" disabled={disabled}>
+    <fieldset
+      className="automation-condition-group"
+      data-condition-slot={slot}
+      disabled={disabled}
+    >
       <legend>
-        <label className="automation-check">
-          <input
-            type="checkbox"
-            checked={group.enabled}
-            onChange={(event) =>
-              onChange({ ...group, enabled: event.target.checked })
-            }
-          />
-          {label}
-        </label>
+        {toggle ? (
+          <label className="automation-check">
+            <input
+              type="checkbox"
+              checked={group.enabled}
+              onChange={(event) =>
+                onChange({ ...group, enabled: event.target.checked })
+              }
+            />
+            {label}
+          </label>
+        ) : (
+          <span className="sr-only">{label}</span>
+        )}
       </legend>
       {group.enabled && (
         <div className="automation-condition-content">
@@ -547,7 +810,11 @@ function ConditionEditor({
             </label>
           )}
           {group.conditions.map((condition, index) => (
-            <div className="automation-condition-row" key={`${slot}-${index}`}>
+            <div
+              className="automation-condition-row"
+              data-condition-index={index}
+              key={`${slot}-${index}`}
+            >
               <label>
                 Measure
                 <select
@@ -570,6 +837,7 @@ function ConditionEditor({
                     At or after
                     <input
                       type="datetime-local"
+                      data-condition-field="after"
                       value={condition.after}
                       onChange={(event) =>
                         update(index, { after: event.target.value })
@@ -580,6 +848,7 @@ function ConditionEditor({
                     Before
                     <input
                       type="datetime-local"
+                      data-condition-field="before"
                       value={condition.before}
                       onChange={(event) =>
                         update(index, { before: event.target.value })
@@ -627,6 +896,8 @@ function ConditionEditor({
                     Threshold
                     <input
                       inputMode="decimal"
+                      data-condition-threshold
+                      data-condition-field="threshold"
                       value={condition.threshold}
                       onChange={(event) =>
                         update(index, { threshold: event.target.value })
@@ -717,12 +988,25 @@ export function AutomationPanel({
   refresh: () => Promise<unknown>;
 }) {
   const router = useRouter();
+  const params = useSearchParams();
+  const requestedDraft = params.get("automation");
+  const loadedDraft = useRef("");
   const [data, setData] = useState<AutomationList | null>(null);
   const [draft, setDraft] = useState(() => createAutomationFormDraft(state));
   const [editing, setEditing] = useState<StrategyRecord | null>(null);
   const [pending, setPending] = useState("");
+  const [step, setStep] = useState<AutomationSetupStep>(0);
+  const currentStep = useRef(step);
+  currentStep.current = step;
+  const [stepDirection, setStepDirection] = useState("forward");
+  const [stepIssue, setStepIssue] = useState("");
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [permissionLocked, setPermissionLocked] = useState(false);
+  const stepHeading = useRef<HTMLHeadingElement>(null);
+  const invalidControl = useRef<HTMLElement | null>(null);
   const [saveStatus, setSaveStatus] = useState("Changes save automatically");
   const [draftReady, setDraftReady] = useState(false);
+  const [recoveredKey, setRecoveredKey] = useState("");
   const [activationReview, setActivationReview] =
     useState<StrategyRecord | null>(null);
   const reportedVaultConfirmations = useRef(new Set<string>());
@@ -756,6 +1040,9 @@ export function AutomationPanel({
   const [selectedWallet, setSelectedWallet] = useState("");
   const alive = useRef(true);
   const mutation = useRef(false);
+  const activationInFlight = useRef(false);
+  const viewedSetupSteps = useRef(new Set<string>());
+  const [selectedDraftId, setSelectedDraftId] = useState("");
   const revision = useRef(0);
   const errorRef = useRef<HTMLParagraphElement>(null);
   const formId = useId();
@@ -822,13 +1109,31 @@ export function AutomationPanel({
       unsubscribe();
     };
   }, [state.ownerId, load]);
+  function clearStepIssue() {
+    const field = invalidControl.current;
+    if (field) {
+      field.removeAttribute("aria-invalid");
+      const described = (field.getAttribute("aria-describedby") || "")
+        .split(/\s+/)
+        .filter((id) => id && id !== `${formId}-step-error`);
+      if (described.length)
+        field.setAttribute("aria-describedby", described.join(" "));
+      else field.removeAttribute("aria-describedby");
+      invalidControl.current = null;
+    }
+    setStepIssue("");
+  }
   function patch(values: Partial<AutomationFormDraft>) {
+    if (activationInFlight.current) return;
+    clearStepIssue();
     setDraft((current) => ({ ...current, ...values }));
   }
   function patchGroup(
     slot: ConditionSlot,
     group: AutomationConditionGroupDraft,
   ) {
+    if (activationInFlight.current) return;
+    clearStepIssue();
     setDraft((current) => ({
       ...current,
       groups: { ...current.groups, [slot]: group },
@@ -914,13 +1219,21 @@ export function AutomationPanel({
     }
   }
   useEffect(() => {
-    if (view !== "builder") return;
+    if (view !== "builder") {
+      setRecoveredKey("");
+      return;
+    }
     setDraftReady(false);
     savedDefinition.current = "";
     expectedRevision.current = null;
     setSaveConflict(false);
     setEditing(null);
     setActivationReview(null);
+    loadedDraft.current = "";
+    setSelectedDraftId("");
+    setPermissionLocked(false);
+    setStep(0);
+    setStepIssue("");
     let recovered = createAutomationFormDraft(state);
     draftId.current = crypto.randomUUID();
     try {
@@ -965,6 +1278,15 @@ export function AutomationPanel({
           ["buy", "sell"].includes(candidate.direction)
         ) {
           recovered = candidate;
+          let recoveredStep = automationSetupStep(stored.step);
+          if (recoveredStep > 0 && automationSetupIssue(candidate, state, 0))
+            recoveredStep = 0;
+          else if (
+            recoveredStep > 1 &&
+            automationSetupIssue(candidate, state, 1)
+          )
+            recoveredStep = 1;
+          setStep(recoveredStep);
           draftId.current = stored.id;
           expectedRevision.current = Number.isSafeInteger(stored.revision)
             ? stored.revision
@@ -976,6 +1298,7 @@ export function AutomationPanel({
     }
     setDraft(recovered);
     setDraftReady(true);
+    setRecoveredKey(draftKey);
     setSaveStatus("Changes save automatically");
   }, [draftKey, view]);
 
@@ -987,6 +1310,7 @@ export function AutomationPanel({
         JSON.stringify({
           id: draftId.current,
           revision: expectedRevision.current,
+          step,
           draft,
         }),
       );
@@ -998,14 +1322,51 @@ export function AutomationPanel({
     }
     const timer = window.setTimeout(() => void persistDraft(), 700);
     return () => window.clearTimeout(timer);
-  }, [draft, draftReady, draftKey, view]);
+  }, [draft, draftReady, draftKey, view, step]);
+
+  useEffect(() => {
+    if (
+      view !== "builder" ||
+      !data ||
+      !draftReady ||
+      !requestedDraft ||
+      loadedDraft.current === requestedDraft
+    )
+      return;
+    const saved = data.strategies.find((item) => item.id === requestedDraft);
+    loadedDraft.current = requestedDraft;
+    if (!saved || saved.executionMode !== executionMode) {
+      setError(
+        "This automation is unavailable in the selected account or mode.",
+      );
+      return;
+    }
+    try {
+      draftId.current = saved.id;
+      expectedRevision.current = saved.revision;
+      savedDefinition.current = automationDefinitionFingerprint(
+        saved.definition,
+      );
+      setEditing(saved);
+      setDraft(automationDraftFromDefinition(saved.definition, state));
+      setSelectedDraftId(saved.id);
+      setStep(2);
+      setStepIssue("");
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "This automation could not be opened.",
+      );
+    }
+  }, [data, draftReady, requestedDraft, view, executionMode]);
 
   async function persistDraft(): Promise<StrategyRecord | null> {
     while (saveFlight.current) await saveFlight.current;
     if (!draftReady || mutation.current || saveConflict) return null;
     let definition: AutomationDefinition;
     try {
-      definition = automationDefinitionFromDraft(currentDraft.current, state);
+      definition = automationSetupDefinition(currentDraft.current, state);
     } catch {
       return null;
     }
@@ -1074,7 +1435,7 @@ export function AutomationPanel({
           try {
             latestMatches =
               automationDefinitionFingerprint(
-                automationDefinitionFromDraft(currentDraft.current, state),
+                automationSetupDefinition(currentDraft.current, state),
               ) === encoded;
           } catch {
             /* Incomplete edits remain recoverable locally. */
@@ -1088,6 +1449,7 @@ export function AutomationPanel({
               JSON.stringify({
                 id,
                 revision: saved.revision,
+                step: currentStep.current,
                 draft: currentDraft.current,
               }),
             );
@@ -1097,12 +1459,18 @@ export function AutomationPanel({
         }
         return alive.current && draftId.current === id ? saved : null;
       } catch (cause) {
-        if (alive.current && draftId.current === id)
+        if (alive.current && draftId.current === id) {
+          if (
+            cause instanceof Error &&
+            cause.message.includes("prepared vault permission")
+          )
+            setPermissionLocked(true);
           setSaveStatus(
             cause instanceof Error
               ? `Not synced: ${cause.message}`
               : "Not synced. Your changes remain on this device.",
           );
+        }
         return null;
       } finally {
         mutation.current = false;
@@ -1113,25 +1481,146 @@ export function AutomationPanel({
     return work;
   }
 
+  function moveStep(target: AutomationSetupStep) {
+    if (activationInFlight.current) return;
+    clearStepIssue();
+    let problem =
+      target > 0 ? automationSetupIssue(currentDraft.current, state, 0) : null;
+    let failed: AutomationSetupStep = 0;
+    if (!problem && target > 1) {
+      problem = automationSetupIssue(currentDraft.current, state, 1);
+      failed = 1;
+    }
+    setStepDirection(target < step ? "backward" : "forward");
+    if (problem) {
+      setStep(failed);
+      setStepIssue(problem);
+    } else {
+      setStep(target);
+      setStepIssue("");
+    }
+    window.setTimeout(() => {
+      const pane = stepHeading.current?.closest(".automation-step");
+      if (!problem) {
+        stepHeading.current?.focus();
+        return;
+      }
+      const key = /budget|installmentAtomic/i.test(problem)
+        ? "budget"
+        : /interval/i.test(problem)
+          ? "interval"
+          : /trade token/i.test(problem)
+            ? "token"
+            : "amount";
+      const advancedKey = /sustain/i.test(problem)
+        ? "sustain"
+        : /maxFee|transaction fee|token amount/i.test(problem)
+          ? "fee"
+          : /slippage/i.test(problem)
+            ? "slippage"
+            : /date|expiry|expires/i.test(problem)
+              ? "expiry"
+              : /maxInstallments/i.test(problem)
+                ? "installments"
+                : /maxCycles/i.test(problem)
+                  ? "cycles"
+                  : /cooldown/i.test(problem)
+                    ? "cooldown"
+                    : "";
+      const conditionProblem =
+        failed === 1 ? automationConditionIssue(currentDraft.current) : null;
+      const field =
+        failed === 0
+          ? document.getElementById(`${formId}-${key}`)
+          : advancedKey
+            ? document.getElementById(`${formId}-${advancedKey}`)
+            : conditionProblem
+              ? pane?.querySelector<HTMLInputElement>(
+                  `[data-condition-slot="${conditionProblem.slot}"] [data-condition-index="${conditionProblem.index}"] [data-condition-field="${conditionProblem.field}"]`,
+                )
+              : pane?.querySelector<HTMLInputElement>(
+                  'input:invalid, input[data-condition-threshold], input[type="datetime-local"], select',
+                );
+      if (field instanceof HTMLElement) {
+        let ancestor = field.parentElement;
+        while (ancestor && ancestor !== pane) {
+          if (ancestor instanceof HTMLDetailsElement) ancestor.open = true;
+          ancestor = ancestor.parentElement;
+        }
+        field.setAttribute("aria-invalid", "true");
+        const described = new Set(
+          (field.getAttribute("aria-describedby") || "")
+            .split(/\s+/)
+            .filter(Boolean),
+        );
+        described.add(`${formId}-step-error`);
+        field.setAttribute("aria-describedby", [...described].join(" "));
+        invalidControl.current = field;
+        field.focus();
+      } else stepHeading.current?.focus();
+    }, 0);
+  }
   async function save(event: FormEvent) {
     event.preventDefault();
+    if (step < 2) {
+      moveStep((step + 1) as AutomationSetupStep);
+      return;
+    }
+    const issue = automationSetupIssue(draft, state, 1);
+    if (issue) {
+      moveStep(2);
+      return;
+    }
+    if (activationInFlight.current) return;
+    activationInFlight.current = true;
+    setPending("save");
     try {
-      automationDefinitionFromDraft(draft, state);
       const saved = await persistDraft();
-      if (saved) {
-        setError("");
-        setActivationReview(saved);
-      } else
+      if (!saved) {
         setError(
           "Your latest changes could not be synced. Check the save status and retry Activate.",
         );
+        return;
+      }
+      if (
+        automationDefinitionFingerprint(
+          automationSetupDefinition(currentDraft.current, state),
+        ) !== automationDefinitionFingerprint(saved.definition)
+      ) {
+        setError(
+          "The automation changed while saving. Review the latest settings before activating.",
+        );
+        return;
+      }
+      setError("");
+      if (saved.executionMode === "wallet") {
+        const authorised = currentData.current?.vaultRequests?.some(
+          (request) =>
+            request.strategy_id === saved.id &&
+            request.summary.operation === "initialize" &&
+            request.status === "confirmed",
+        );
+        if (!authorised) {
+          await prepare(saved);
+          return;
+        }
+      }
+      if (
+        await command(
+          { type: "arm", id: saved.id, revision: saved.revision },
+          `${saved.id}:arm`,
+        )
+      )
+        router.push("/plans");
     } catch (cause) {
       setError(
         cause instanceof Error
           ? cause.message
-          : "Review the strategy settings.",
+          : "Review the automation settings.",
       );
-      window.setTimeout(() => errorRef.current?.focus(), 0);
+    } finally {
+      activationInFlight.current = false;
+      if (alive.current) setPending("");
     }
   }
   async function prepare(
@@ -1253,8 +1742,47 @@ export function AutomationPanel({
     (item) => item.id === draftId.current,
   );
   const editorLocked =
-    !!savedEditorStrategy && savedEditorStrategy.runtime.status !== "draft";
+    !!savedEditorStrategy &&
+    (savedEditorStrategy.runtime.status !== "draft" ||
+      permissionLocked ||
+      !!data?.vaultRequests?.some(
+        (request) =>
+          request.strategy_id === savedEditorStrategy.id &&
+          request.summary.operation === "initialize",
+      ));
+  useEffect(() => {
+    if (
+      view !== "builder" ||
+      !draftReady ||
+      recoveredKey !== draftKey ||
+      !data ||
+      editorLocked ||
+      (requestedDraft && selectedDraftId !== requestedDraft)
+    )
+      return;
+    const visibleStep = (["trade", "trigger", "review"] as const)[step];
+    const key = `${executionMode}:${visibleStep}`;
+    if (viewedSetupSteps.current.has(key)) return;
+    viewedSetupSteps.current.add(key);
+    track("automation_step_viewed", {
+      step: visibleStep,
+      mode: executionMode === "wallet" ? "live" : "demo",
+    });
+  }, [
+    view,
+    draftReady,
+    data,
+    editorLocked,
+    requestedDraft,
+    selectedDraftId,
+    step,
+    executionMode,
+    recoveredKey,
+    draftKey,
+  ]);
   function newAutomation() {
+    if (activationInFlight.current) return;
+    clearStepIssue();
     setEditing(null);
     draftId.current = crypto.randomUUID();
     savedDefinition.current = "";
@@ -1264,6 +1792,21 @@ export function AutomationPanel({
     setError("");
     setNotice("");
     setSaveStatus("Changes save automatically");
+    setPermissionLocked(false);
+    setStep(0);
+    setStepIssue("");
+    setAdvancedOpen(false);
+    if (requestedDraft)
+      router.replace(
+        `/rules?surface=actions&mode=${executionMode === "wallet" ? "live" : "demo"}`,
+        { scroll: false },
+      );
+  }
+  let reviewDefinition: AutomationDefinition | null = null;
+  try {
+    reviewDefinition = automationSetupDefinition(draft, state);
+  } catch {
+    /* Review is reached only after step validation. */
   }
   const vaultRequests = new Map<
     string,
@@ -1282,38 +1825,47 @@ export function AutomationPanel({
         request.summary.operation === "initialize" &&
         request.status === "confirmed",
     );
+  const savedAllocationConfirmed =
+    !!savedEditorStrategy &&
+    !!data?.vaultRequests?.some(
+      (request) =>
+        request.strategy_id === savedEditorStrategy.id &&
+        request.summary.operation === "initialize" &&
+        request.status === "confirmed",
+    );
   const modeLabel = executionMode === "wallet" ? "Live" : "Demo";
   const Heading = view === "builder" ? "h2" : "h1";
 
   return (
-    <section className="automation-panel" aria-labelledby={`${formId}-title`}>
-      <div className="automation-heading">
-        <div>
-          <Heading id={`${formId}-title`}>
-            {view === "builder"
-              ? "Automations"
-              : view === "activity"
-                ? "Activity"
-                : "Plans"}
-          </Heading>
-          <p>
-            {view === "builder"
-              ? "Set up a single trade or DCA with your own conditions and schedule."
-              : view === "activity"
+    <section
+      className={`automation-panel${view === "builder" ? " automation-panel-builder automation-wizard" : ""}`}
+      aria-label={view === "builder" ? "Automation setup" : undefined}
+      aria-labelledby={view === "builder" ? undefined : `${formId}-title`}
+    >
+      {view !== "builder" && (
+        <div className="automation-heading">
+          <div>
+            <Heading id={`${formId}-title`}>
+              {view === "activity" ? "Activity" : "Plans"}
+            </Heading>
+            <p>
+              {view === "activity"
                 ? "Trade results and updates from your automations."
                 : "Review your automations, schedules and trading limits."}
-          </p>
+            </p>
+          </div>
+          <button
+            type="button"
+            className="secondary automation-refresh"
+            disabled={!!pending}
+            onClick={() => void load()}
+            aria-label="Refresh automations"
+          >
+            <RefreshCw size={16} aria-hidden="true" />
+          </button>
         </div>
-        <button
-          type="button"
-          className="secondary automation-refresh"
-          disabled={!!pending}
-          onClick={() => void load()}
-          aria-label="Refresh automations"
-        >
-          <RefreshCw size={16} aria-hidden="true" />
-        </button>
-      </div>
+      )}
+
       {(error || loadError) && !setup && (
         <p
           ref={errorRef}
@@ -1331,17 +1883,135 @@ export function AutomationPanel({
       )}
       {view === "builder" && editorLocked && (
         <section className="automation-empty" aria-label="Saved automation">
-          <h3>{savedEditorStrategy.definition.name}</h3>
+          <h2>{savedEditorStrategy.definition.name}</h2>
           <p>
-            This automation is{" "}
-            {savedEditorStrategy.runtime.status === "armed"
-              ? "waiting for its start condition"
-              : savedEditorStrategy.runtime.status.replaceAll("_", " ")}
-            . Its trading settings are locked. View its status in Plans or start
-            a new automation.
+            {savedEditorStrategy.runtime.status === "draft"
+              ? savedAllocationConfirmed
+                ? "Your allocation is confirmed. Activate when you are ready."
+                : "The allocation settings are fixed. Continue authorisation below, or create a new automation to change them."
+              : `This automation is ${savedEditorStrategy.runtime.status === "armed" ? "waiting for its start condition" : savedEditorStrategy.runtime.status.replaceAll("_", " ")}. View its status in Plans.`}
           </p>
+          <dl className="automation-review-list">
+            <div>
+              <dt>Trade</dt>
+              <dd>{actionSummary(savedEditorStrategy.definition, state)}</dd>
+            </div>
+            <div>
+              <dt>Start</dt>
+              <dd>
+                {automationStartSummary(savedEditorStrategy.definition, state)}
+              </dd>
+            </div>
+            <div>
+              <dt>Maximum allocation</dt>
+              <dd>{budgetSummary(savedEditorStrategy.definition, state)}</dd>
+            </div>
+            <div>
+              <dt>Mode</dt>
+              <dd>
+                {savedEditorStrategy.executionMode === "wallet"
+                  ? "Live · real funds"
+                  : "Demo · simulated trades"}
+              </dd>
+            </div>
+            {savedEditorStrategy.executionMode === "wallet" && (
+              <>
+                <div>
+                  <dt>Trading limits</dt>
+                  <dd>
+                    {number(
+                      new Exact(
+                        savedEditorStrategy.definition.execution?.slippageBps ??
+                          50,
+                      )
+                        .div(100)
+                        .toFixed(),
+                      2,
+                    )}
+                    % maximum slippage ·{" "}
+                    {automationAmountLabel(
+                      String(
+                        savedEditorStrategy.definition.execution
+                          ?.maxFeeLamports ?? 1000000,
+                      ),
+                      9,
+                    )}{" "}
+                    SOL maximum transaction fee
+                  </dd>
+                </div>
+                <div>
+                  <dt>Permission lifetime</dt>
+                  <dd>
+                    {savedEditorStrategy.definition.expiresAt
+                      ? `${savedEditorStrategy.definition.expiresAt} UTC`
+                      : "No expiry"}
+                  </dd>
+                </div>
+              </>
+            )}
+          </dl>
+          {automationLifecycleSummary(savedEditorStrategy.definition, state)
+            .length > 0 && (
+            <ul>
+              {automationLifecycleSummary(
+                savedEditorStrategy.definition,
+                state,
+              ).map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          )}
           <div className="automation-record-actions">
-            <Link className="button" href="/plans">
+            {savedEditorStrategy.runtime.status === "draft" &&
+              savedEditorStrategy.executionMode === "wallet" && (
+                <button
+                  type="button"
+                  disabled={
+                    !!pending ||
+                    !state.walletAddress ||
+                    data?.vaultRequests?.some(
+                      (request) =>
+                        request.strategy_id === savedEditorStrategy.id &&
+                        ["submitted", "outcome_unknown"].includes(
+                          request.status,
+                        ),
+                    )
+                  }
+                  onClick={async () => {
+                    const confirmed = data?.vaultRequests?.some(
+                      (request) =>
+                        request.strategy_id === savedEditorStrategy.id &&
+                        request.summary.operation === "initialize" &&
+                        request.status === "confirmed",
+                    );
+                    if (confirmed) {
+                      if (
+                        await command(
+                          {
+                            type: "arm",
+                            id: savedEditorStrategy.id,
+                            revision: savedEditorStrategy.revision,
+                          },
+                          `${savedEditorStrategy.id}:arm`,
+                        )
+                      )
+                        router.push("/plans");
+                    } else await prepare(savedEditorStrategy);
+                  }}
+                >
+                  {pending
+                    ? "Preparing…"
+                    : data?.vaultRequests?.some(
+                          (request) =>
+                            request.strategy_id === savedEditorStrategy.id &&
+                            request.summary.operation === "initialize" &&
+                            request.status === "confirmed",
+                        )
+                      ? "Activate Live"
+                      : "Review vault authorisation"}
+                </button>
+              )}
+            <Link className="button secondary" href="/plans">
               View in Plans
             </Link>
             <button type="button" className="secondary" onClick={newAutomation}>
@@ -1354,333 +2024,558 @@ export function AutomationPanel({
         <form
           className="automation-form"
           onSubmit={save}
+          noValidate
           aria-busy={pending === "save"}
         >
           <fieldset disabled={!!pending} className="automation-form-fields">
-            <div className="automation-main-fields">
-              <label className="automation-name">
-                Strategy name
-                <input
-                  id={`${formId}-name`}
-                  value={draft.name}
-                  onChange={(event) => patch({ name: event.target.value })}
-                  maxLength={80}
-                  required
-                  placeholder="Name this strategy"
-                />
-              </label>
-              <SegmentedChoice
-                label="Trade action"
-                value={draft.kind}
-                onChange={(kind) => patch({ kind })}
-                options={[
-                  { value: "buy", label: "Buy once" },
-                  { value: "sell", label: "Sell once" },
-                  { value: "dca", label: "DCA" },
-                ]}
-              />
-            </div>
-            <div className="automation-trade-fields">
-              {draft.kind === "dca" && (
-                <label>
-                  Direction
-                  <select
-                    value={draft.direction}
-                    onChange={(event) =>
-                      patch({ direction: event.target.value as "buy" | "sell" })
-                    }
-                  >
-                    <option value="buy">Buy</option>
-                    <option value="sell">Sell</option>
-                  </select>
-                </label>
-              )}
-              <label>
-                Trade token
-                <select
-                  value={draft.assetId}
-                  onChange={(event) => patch({ assetId: event.target.value })}
-                  required
+            <nav
+              className="automation-stepper"
+              aria-label="Automation setup progress"
+            >
+              <ol>
+                {["Trade", "Trigger", "Review"].map((label, index) => (
+                  <li key={label}>
+                    <button
+                      type="button"
+                      aria-current={step === index ? "step" : undefined}
+                      data-complete={index < step}
+                      disabled={!!pending}
+                      onClick={() => moveStep(index as AutomationSetupStep)}
+                    >
+                      <span className="automation-step-number">
+                        {index + 1}
+                      </span>
+                      <span>{label}</span>
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </nav>
+            <section
+              key={step}
+              className="automation-step"
+              data-step={["trade", "trigger", "review"][step]}
+              data-direction={stepDirection}
+            >
+              <h2 ref={stepHeading} tabIndex={-1}>
+                {
+                  [
+                    "Choose your trade",
+                    "Choose when it starts",
+                    "Review your automation",
+                  ][step]
+                }
+              </h2>
+              <p className="automation-step-intro">
+                {
+                  [
+                    "Buy or sell once, or split your budget into scheduled trades.",
+                    "Start after activation, or wait for your conditions to match.",
+                    "Check the amount and trading limits before activating.",
+                  ][step]
+                }
+              </p>
+              {stepIssue && (
+                <p
+                  id={`${formId}-step-error`}
+                  className="field-error"
+                  role="alert"
                 >
-                  {targets.map((asset) => (
-                    <option value={asset.id} key={asset.id}>
-                      {asset.symbol} · {asset.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                {draft.kind === "dca"
-                  ? `Per installment · ${unit}`
-                  : `Trade amount · ${unit}`}
-                <input
-                  inputMode="decimal"
-                  value={draft.amount}
-                  onChange={(event) => patch({ amount: event.target.value })}
-                  required
-                  placeholder="0.00"
-                />
-              </label>
-              {draft.kind === "dca" && (
+                  {stepIssue}
+                </p>
+              )}
+              {step === 0 && (
                 <>
-                  <label>
-                    Cycle budget · {unit}
-                    <input
-                      inputMode="decimal"
-                      value={draft.budget}
-                      onChange={(event) =>
-                        patch({ budget: event.target.value })
-                      }
-                      required
-                      placeholder="Total to allocate"
+                  <div className="automation-main-fields">
+                    <SegmentedChoice
+                      label="Trade action"
+                      value={draft.kind}
+                      onChange={(kind) => patch({ kind })}
+                      options={[
+                        { value: "buy", label: "Buy once" },
+                        { value: "sell", label: "Sell once" },
+                        { value: "dca", label: "DCA" },
+                      ]}
                     />
-                  </label>
-                  <label>
-                    Interval · minutes
-                    <input
-                      type="number"
-                      min="1"
-                      max="525600"
-                      value={draft.intervalMinutes}
-                      onChange={(event) =>
-                        patch({ intervalMinutes: event.target.value })
-                      }
-                      required
-                    />
-                  </label>
+                  </div>
+                  <div className="automation-trade-fields">
+                    {draft.kind === "dca" && (
+                      <label>
+                        Direction
+                        <select
+                          value={draft.direction}
+                          onChange={(event) =>
+                            patch({
+                              direction: event.target.value as "buy" | "sell",
+                            })
+                          }
+                        >
+                          <option value="buy">Buy</option>
+                          <option value="sell">Sell</option>
+                        </select>
+                      </label>
+                    )}
+                    <label>
+                      Trade token
+                      <select
+                        id={`${formId}-token`}
+                        value={draft.assetId}
+                        onChange={(event) =>
+                          patch({ assetId: event.target.value })
+                        }
+                        required
+                      >
+                        {targets.map((asset) => (
+                          <option value={asset.id} key={asset.id}>
+                            {asset.symbol} · {asset.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      {draft.kind === "dca"
+                        ? `Per installment · ${unit}`
+                        : `Trade amount · ${unit}`}
+                      <input
+                        inputMode="decimal"
+                        id={`${formId}-amount`}
+                        value={draft.amount}
+                        onChange={(event) =>
+                          patch({ amount: event.target.value })
+                        }
+                        required
+                        placeholder="0.00"
+                      />
+                    </label>
+                    {draft.kind === "dca" && (
+                      <>
+                        <label>
+                          {draft.repeat ? "Cycle budget" : "Total budget"} ·{" "}
+                          {unit}
+                          <input
+                            inputMode="decimal"
+                            id={`${formId}-budget`}
+                            value={draft.budget}
+                            onChange={(event) =>
+                              patch({ budget: event.target.value })
+                            }
+                            required
+                            placeholder="Total to allocate"
+                          />
+                        </label>
+                        <label>
+                          Interval · minutes
+                          <input
+                            type="number"
+                            min="1"
+                            max="525600"
+                            id={`${formId}-interval`}
+                            value={draft.intervalMinutes}
+                            onChange={(event) =>
+                              patch({ intervalMinutes: event.target.value })
+                            }
+                            required
+                          />
+                        </label>
+                      </>
+                    )}
+                  </div>
                 </>
               )}
-            </div>
-            <ConditionEditor
-              slot="start"
-              label="Wait for a start condition"
-              group={draft.groups.start}
-              assets={state.assets}
-              disabled={!!pending}
-              onChange={(group) => patchGroup("start", group)}
-            />
-            {draft.groups.start.enabled && (
-              <div className="automation-trigger-options">
-                <label>
-                  Trigger behaviour
-                  <select
-                    value={draft.startMode}
-                    onChange={(event) =>
-                      patch({
-                        startMode: event.target
-                          .value as AutomationTrigger["mode"],
+              {step === 1 && (
+                <>
+                  <SegmentedChoice
+                    label="Start"
+                    value={
+                      draft.groups.start.enabled ? "condition" : "immediate"
+                    }
+                    onChange={(value) =>
+                      patchGroup("start", {
+                        ...draft.groups.start,
+                        enabled: value === "condition",
                       })
                     }
-                  >
-                    <option value="level">When the condition is true</option>
-                    <option value="rising">When false changes to true</option>
-                    <option value="falling">When true changes to false</option>
-                  </select>
-                </label>
-                <label>
-                  Must remain satisfied · seconds
-                  <input
-                    type="number"
-                    min="0"
-                    max="604800"
-                    value={draft.sustainSeconds}
-                    onChange={(event) =>
-                      patch({ sustainSeconds: event.target.value })
-                    }
+                    options={[
+                      { value: "immediate", label: "After activation" },
+                      { value: "condition", label: "When conditions match" },
+                    ]}
                   />
-                </label>
-              </div>
-            )}
-            <details className="automation-advanced">
-              <summary>
-                Lifecycle and execution settings
-                <ChevronDown size={17} aria-hidden="true" />
-              </summary>
-              <div className="automation-advanced-body">
-                <ConditionEditor
-                  slot="runWhile"
-                  label="Trade only while conditions hold"
-                  group={draft.groups.runWhile}
-                  assets={state.assets}
-                  disabled={!!pending}
-                  onChange={(group) => patchGroup("runWhile", group)}
-                />
-                <ConditionEditor
-                  slot="pause"
-                  label="Pause when conditions match"
-                  group={draft.groups.pause}
-                  assets={state.assets}
-                  disabled={!!pending}
-                  onChange={(group) => patchGroup("pause", group)}
-                />
-                <ConditionEditor
-                  slot="resume"
-                  label="Resume an automatic pause"
-                  group={draft.groups.resume}
-                  assets={state.assets}
-                  disabled={!!pending}
-                  onChange={(group) => patchGroup("resume", group)}
-                />
-                <ConditionEditor
-                  slot="stop"
-                  label="Stop future trades when conditions match"
-                  group={draft.groups.stop}
-                  assets={state.assets}
-                  disabled={!!pending}
-                  onChange={(group) => patchGroup("stop", group)}
-                />
-                {canExit && (
                   <ConditionEditor
-                    slot="exit"
-                    label="Sell this strategy’s acquired position when conditions match"
-                    group={draft.groups.exit}
+                    toggle={false}
+                    slot="start"
+                    label="Wait for a start condition"
+                    group={draft.groups.start}
                     assets={state.assets}
                     disabled={!!pending}
-                    onChange={(group) => patchGroup("exit", group)}
+                    onChange={(group) => patchGroup("start", group)}
                   />
-                )}
-                <div className="automation-settings-grid">
-                  {draft.kind === "dca" && (
-                    <label>
-                      Maximum installments · optional
-                      <input
-                        type="number"
-                        min="1"
-                        max="100000"
-                        value={draft.maxInstallments}
-                        onChange={(event) =>
-                          patch({ maxInstallments: event.target.value })
-                        }
-                        placeholder="Until the budget is spent"
-                      />
-                    </label>
+                  {draft.groups.start.enabled && (
+                    <details className="automation-advanced">
+                      <summary>
+                        Trigger options
+                        <ChevronDown size={17} aria-hidden="true" />
+                      </summary>
+                      <div className="automation-trigger-options automation-advanced-body">
+                        <label>
+                          Trigger behaviour
+                          <select
+                            value={draft.startMode}
+                            onChange={(event) =>
+                              patch({
+                                startMode: event.target
+                                  .value as AutomationTrigger["mode"],
+                              })
+                            }
+                          >
+                            <option value="level">
+                              When the condition is true
+                            </option>
+                            <option value="rising">
+                              When false changes to true
+                            </option>
+                            <option value="falling">
+                              When true changes to false
+                            </option>
+                          </select>
+                        </label>
+                        <label>
+                          Must remain satisfied · seconds
+                          <input
+                            type="number"
+                            min="0"
+                            max="604800"
+                            id={`${formId}-sustain`}
+                            value={draft.sustainSeconds}
+                            onChange={(event) =>
+                              patch({ sustainSeconds: event.target.value })
+                            }
+                          />
+                        </label>
+                      </div>
+                    </details>
                   )}
-                  <label>
-                    End date · UTC, optional
-                    <input
-                      type="datetime-local"
-                      value={draft.expiresAt}
-                      onChange={(event) =>
-                        patch({ expiresAt: event.target.value })
-                      }
-                    />
-                    <span className="automation-hint">
-                      No expiry when left empty.
-                    </span>
-                  </label>
-                  <label>
-                    Maximum slippage · %
-                    <input
-                      inputMode="decimal"
-                      value={draft.slippagePercent}
-                      onChange={(event) =>
-                        patch({ slippagePercent: event.target.value })
-                      }
-                    />
-                  </label>
-                  <label>
-                    Maximum transaction fee · SOL
-                    <input
-                      inputMode="decimal"
-                      value={draft.maxFeeSol}
-                      onChange={(event) =>
-                        patch({ maxFeeSol: event.target.value })
-                      }
-                    />
-                  </label>
-                </div>
-                <label className="automation-check">
-                  <input
-                    type="checkbox"
-                    checked={draft.repeat}
-                    onChange={(event) =>
-                      patch({ repeat: event.target.checked })
+                  <details
+                    className="automation-advanced"
+                    open={advancedOpen}
+                    onToggle={(event) =>
+                      setAdvancedOpen(event.currentTarget.open)
                     }
-                  />
-                  Repeat after a completed cycle
-                </label>
-                {draft.repeat && (
-                  <div className="automation-trigger-options">
-                    <label>
-                      Maximum cycles · includes the first
-                      <input
-                        type="number"
-                        min="2"
-                        max="1000"
-                        value={draft.maxCycles}
-                        onChange={(event) =>
-                          patch({ maxCycles: event.target.value })
-                        }
+                  >
+                    <summary>
+                      More controls · optional
+                      <ChevronDown size={17} aria-hidden="true" />
+                    </summary>
+                    <div className="automation-advanced-body">
+                      <ConditionEditor
+                        slot="runWhile"
+                        label="Trade only while conditions hold"
+                        group={draft.groups.runWhile}
+                        assets={state.assets}
+                        disabled={!!pending}
+                        onChange={(group) => patchGroup("runWhile", group)}
                       />
-                    </label>
-                    <label>
-                      Wait between cycles · minutes
-                      <input
-                        type="number"
-                        min="1"
-                        max="525600"
-                        value={draft.cooldownMinutes}
-                        onChange={(event) =>
-                          patch({ cooldownMinutes: event.target.value })
-                        }
+                      <ConditionEditor
+                        slot="pause"
+                        label="Pause when conditions match"
+                        group={draft.groups.pause}
+                        assets={state.assets}
+                        disabled={!!pending}
+                        onChange={(group) => patchGroup("pause", group)}
                       />
-                    </label>
-                    <p className="automation-hint">
-                      Each cycle uses the configured trade or DCA budget.
-                      Authorisation covers the combined maximum allocation.
-                    </p>
-                  </div>
-                )}
-              </div>
-            </details>
-            <p className="automation-hint" role="status">
+                      <ConditionEditor
+                        slot="resume"
+                        label="Resume an automatic pause"
+                        group={draft.groups.resume}
+                        assets={state.assets}
+                        disabled={!!pending}
+                        onChange={(group) => patchGroup("resume", group)}
+                      />
+                      <ConditionEditor
+                        slot="stop"
+                        label="Stop future trades when conditions match"
+                        group={draft.groups.stop}
+                        assets={state.assets}
+                        disabled={!!pending}
+                        onChange={(group) => patchGroup("stop", group)}
+                      />
+                      {canExit && (
+                        <ConditionEditor
+                          slot="exit"
+                          label="Sell this strategy’s acquired position when conditions match"
+                          group={draft.groups.exit}
+                          assets={state.assets}
+                          disabled={!!pending}
+                          onChange={(group) => patchGroup("exit", group)}
+                        />
+                      )}
+                      <div className="automation-settings-grid">
+                        {draft.kind === "dca" && (
+                          <label>
+                            Maximum installments · optional
+                            <input
+                              type="number"
+                              min="1"
+                              max="100000"
+                              id={`${formId}-installments`}
+                              value={draft.maxInstallments}
+                              onChange={(event) =>
+                                patch({ maxInstallments: event.target.value })
+                              }
+                              placeholder="Until the budget is spent"
+                            />
+                          </label>
+                        )}
+                        <label>
+                          End date · UTC, optional
+                          <input
+                            type="datetime-local"
+                            id={`${formId}-expiry`}
+                            value={draft.expiresAt}
+                            onChange={(event) =>
+                              patch({ expiresAt: event.target.value })
+                            }
+                          />
+                          <span className="automation-hint">
+                            No expiry when left empty.
+                          </span>
+                        </label>
+                        <label>
+                          Maximum slippage · %
+                          <input
+                            inputMode="decimal"
+                            id={`${formId}-slippage`}
+                            value={draft.slippagePercent}
+                            onChange={(event) =>
+                              patch({ slippagePercent: event.target.value })
+                            }
+                          />
+                        </label>
+                        <label>
+                          Maximum transaction fee · SOL
+                          <input
+                            inputMode="decimal"
+                            id={`${formId}-fee`}
+                            value={draft.maxFeeSol}
+                            onChange={(event) =>
+                              patch({ maxFeeSol: event.target.value })
+                            }
+                          />
+                        </label>
+                      </div>
+                      <label className="automation-check">
+                        <input
+                          type="checkbox"
+                          checked={draft.repeat}
+                          onChange={(event) =>
+                            patch({ repeat: event.target.checked })
+                          }
+                        />
+                        Repeat after a completed cycle
+                      </label>
+                      {draft.repeat && (
+                        <div className="automation-trigger-options">
+                          <label>
+                            Maximum cycles · includes the first
+                            <input
+                              type="number"
+                              min="2"
+                              max="1000"
+                              id={`${formId}-cycles`}
+                              value={draft.maxCycles}
+                              onChange={(event) =>
+                                patch({ maxCycles: event.target.value })
+                              }
+                            />
+                          </label>
+                          <label>
+                            Wait between cycles · minutes
+                            <input
+                              type="number"
+                              min="1"
+                              max="525600"
+                              id={`${formId}-cooldown`}
+                              value={draft.cooldownMinutes}
+                              onChange={(event) =>
+                                patch({ cooldownMinutes: event.target.value })
+                              }
+                            />
+                          </label>
+                          <p className="automation-hint">
+                            Each cycle uses the configured trade or DCA budget.
+                            Authorisation covers the combined maximum
+                            allocation.
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  </details>
+                </>
+              )}
+              {step === 2 && reviewDefinition && (
+                <>
+                  <dl className="automation-review-list">
+                    <div>
+                      <dt>
+                        Trade{" "}
+                        <button
+                          type="button"
+                          className="automation-review-edit"
+                          onClick={() => moveStep(0)}
+                        >
+                          Edit
+                        </button>
+                      </dt>
+                      <dd>{actionSummary(reviewDefinition, state)}</dd>
+                    </div>
+                    <div>
+                      <dt>
+                        Start{" "}
+                        <button
+                          type="button"
+                          className="automation-review-edit"
+                          onClick={() => moveStep(1)}
+                        >
+                          Edit
+                        </button>
+                      </dt>
+                      <dd>{automationStartSummary(reviewDefinition, state)}</dd>
+                    </div>
+                    <div>
+                      <dt>Maximum allocation</dt>
+                      <dd>{budgetSummary(reviewDefinition, state)}</dd>
+                    </div>
+                    <div>
+                      <dt>Mode</dt>
+                      <dd>
+                        {executionMode === "wallet"
+                          ? "Live · real funds"
+                          : "Demo · simulated trades"}
+                      </dd>
+                    </div>
+                    {executionMode === "wallet" && (
+                      <div>
+                        <dt>Trading limits</dt>
+                        <dd>
+                          {number(draft.slippagePercent, 2)}% maximum slippage ·{" "}
+                          {number(draft.maxFeeSol, 9)} SOL maximum transaction
+                          fee
+                        </dd>
+                      </div>
+                    )}
+                    {(executionMode === "wallet" ||
+                      draft.repeat ||
+                      draft.expiresAt ||
+                      draft.kind === "dca") && (
+                      <div>
+                        <dt>Schedule</dt>
+                        <dd>{automationScheduleSummary(reviewDefinition)}</dd>
+                      </div>
+                    )}
+                  </dl>
+                  {automationLifecycleSummary(reviewDefinition, state).length >
+                    0 && (
+                    <div className="automation-review-controls">
+                      <h3>
+                        Additional controls{" "}
+                        <button
+                          type="button"
+                          className="automation-review-edit"
+                          onClick={() => moveStep(1)}
+                        >
+                          Edit
+                        </button>
+                      </h3>
+                      <ul>
+                        {automationLifecycleSummary(
+                          reviewDefinition,
+                          state,
+                        ).map((line) => (
+                          <li key={line}>{line}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  <label className="automation-name">
+                    Name · optional
+                    <input
+                      id={`${formId}-name`}
+                      value={draft.name}
+                      onChange={(event) => patch({ name: event.target.value })}
+                      maxLength={80}
+                      placeholder={automationSetupName(
+                        { ...draft, name: "" },
+                        state,
+                      )}
+                    />
+                  </label>
+                  <p className="automation-hint">
+                    {executionMode === "wallet"
+                      ? "Activation requires a funded vault and explicit wallet authorisation. Saving changes never grants trading permission."
+                      : "Activation starts condition monitoring. Trades are simulated; no wallet funds move."}
+                  </p>
+                </>
+              )}
+            </section>
+            <div className="automation-step-actions">
+              {step > 0 && (
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={!!pending}
+                  onClick={() => moveStep((step - 1) as AutomationSetupStep)}
+                >
+                  Back
+                </button>
+              )}
+              <button
+                type="submit"
+                disabled={!!pending || !targets.length || saveConflict}
+              >
+                {step < 2
+                  ? "Next"
+                  : pending
+                    ? "Activating…"
+                    : executionMode === "wallet"
+                      ? "Review vault authorisation"
+                      : "Activate Demo"}
+              </button>
+            </div>
+            <p className="automation-hint automation-save-hint" role="status">
               {saveStatus}
             </p>
-            <div className="automation-save-row">
-              <p>
-                {modeLabel} ·{" "}
-                {executionMode === "wallet"
-                  ? "Saving grants no trading permission. Review and fund the strategy vault before activation."
-                  : "Trades are simulated using live observations. No wallet funds move."}
-              </p>
-              <div className="automation-save-actions">
-                <button type="submit" disabled={!!pending || !targets.length}>
-                  Activate
-                </button>
-                {saveConflict && (
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={() => {
-                      const latest = currentData.current?.strategies.find(
-                        (item) => item.id === draftId.current,
-                      );
-                      if (!latest) return;
-                      expectedRevision.current = latest.revision;
-                      savedDefinition.current = automationDefinitionFingerprint(
-                        latest.definition,
-                      );
-                      setSaveConflict(false);
-                      setDraft(
-                        automationDraftFromDefinition(latest.definition, state),
-                      );
-                      setEditing(latest);
-                    }}
-                  >
-                    Load saved version
-                  </button>
-                )}
-                {draftReady && (
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={!!pending}
-                    onClick={newAutomation}
-                  >
-                    New automation
-                  </button>
-                )}
-              </div>
+            {saveConflict && (
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => {
+                  const latest = currentData.current?.strategies.find(
+                    (item) => item.id === draftId.current,
+                  );
+                  if (!latest) return;
+                  expectedRevision.current = latest.revision;
+                  savedDefinition.current = automationDefinitionFingerprint(
+                    latest.definition,
+                  );
+                  setSaveConflict(false);
+                  setDraft(
+                    automationDraftFromDefinition(latest.definition, state),
+                  );
+                  setEditing(latest);
+                }}
+              >
+                Load saved version
+              </button>
+            )}
+            <div className="automation-builder-links">
+              <Link href="/plans">View plans</Link>
+              <button
+                type="button"
+                className="text-button"
+                disabled={!!pending}
+                onClick={newAutomation}
+              >
+                New draft
+              </button>
             </div>
           </fieldset>
         </form>
@@ -1692,18 +2587,14 @@ export function AutomationPanel({
           <span>Loading automations…</span>
         </div>
       )}
-      {data && view !== "activity" && (
+      {data && view === "plans" && (
         <div className="automation-strategies">
-          {view === "builder" && records.length > 0 && (
-            <h3>Saved automations</h3>
-          )}
           {!records.length && (
             <div className="automation-empty">
               <h3>No automations yet</h3>
               <p>
-                {view === "builder"
-                  ? "Choose a single trade or DCA above. Changes save automatically; Activate opens a review."
-                  : "Create a single trade or DCA to manage its schedule and limits here."}
+                Create a single trade or DCA to manage its schedule and limits
+                here.
               </p>
               {view === "plans" && (
                 <Link
@@ -1821,50 +2712,12 @@ export function AutomationPanel({
               <div className="automation-record-actions">
                 {strategy.runtime.status === "draft" && (
                   <>
-                    {view === "builder" && (
-                      <button
-                        type="button"
-                        className="secondary"
-                        disabled={!!pending}
-                        onClick={() => {
-                          try {
-                            setDraft(
-                              automationDraftFromDefinition(
-                                strategy.definition,
-                                state,
-                              ),
-                            );
-                            draftId.current = strategy.id;
-                            expectedRevision.current = strategy.revision;
-                            setSaveConflict(false);
-                            savedDefinition.current =
-                              automationDefinitionFingerprint(
-                                strategy.definition,
-                              );
-                            setEditing(strategy);
-                            setError("");
-                            setNotice(
-                              "Editing this automation. Changes save automatically.",
-                            );
-                            window.setTimeout(
-                              () =>
-                                document
-                                  .getElementById(`${formId}-name`)
-                                  ?.focus(),
-                              0,
-                            );
-                          } catch (cause) {
-                            setError(
-                              cause instanceof Error
-                                ? cause.message
-                                : "This draft could not be loaded for editing.",
-                            );
-                          }
-                        }}
-                      >
-                        Edit draft
-                      </button>
-                    )}
+                    <Link
+                      className="button secondary"
+                      href={`/rules?surface=actions&mode=${strategy.executionMode === "wallet" ? "live" : "demo"}&automation=${strategy.id}`}
+                    >
+                      Review / edit
+                    </Link>
                     {strategy.executionMode === "wallet" && (
                       <button
                         type="button"
@@ -1887,23 +2740,9 @@ export function AutomationPanel({
                               vaultRequests.get(strategy.id)?.status || "",
                             )))
                       }
-                      onClick={async () => {
-                        if (
-                          view === "builder" &&
-                          draftId.current === strategy.id
-                        ) {
-                          const latest = await persistDraft();
-                          if (latest) {
-                            setError("");
-                            setActivationReview(latest);
-                          } else
-                            setError(
-                              "Sync your latest changes before activation.",
-                            );
-                        } else {
-                          setError("");
-                          setActivationReview(strategy);
-                        }
+                      onClick={() => {
+                        setError("");
+                        setActivationReview(strategy);
                       }}
                     >
                       <Play size={15} aria-hidden="true" />

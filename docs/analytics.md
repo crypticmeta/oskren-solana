@@ -16,6 +16,7 @@ Safe acquisition properties include allowlisted campaign source, medium and camp
 
 - Traffic and intent: `page_viewed`, `landing_cta_clicked`, `navigation_clicked`, `editor_select_clicked`, `wallet_connect_clicked`, `rule_save_clicked`.
 - Editor feedback: `editor_changed`, `rule_test_opened`, `rule_test_completed`, `share_created`.
+- Automation setup: `automation_step_viewed` with bounded `step = trade | trigger | review` and `mode = demo | live`. This measures progression through the visible form without sending draft IDs, names, tokens, amounts or condition values.
 - Confirmed application actions: `wallet_connected`, `rule_saved`, `plan_activated`, `plan_paused`, `plan_stopped`, `strategy_saved`, `strategy_armed`, `strategy_paused`, `strategy_resumed`, `strategy_stopped`, `strategy_revoked`, `withdrawal_confirmed`.
 - Coarse failures: `app_error` with a fixed error category.
 

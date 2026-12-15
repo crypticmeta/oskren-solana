@@ -515,3 +515,305 @@
     animation: none;
   }
 }
+
+/* Optional automation setup: one decision at a time, separate from saved records. */
+.automation-panel-builder {
+  width: 100%;
+  max-width: 780px;
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.automation-panel-builder .automation-form-fields {
+  gap: 0;
+}
+.automation-stepper {
+  margin: 0 0 24px;
+  border-bottom: 1px solid var(--border);
+}
+.automation-stepper ol {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.automation-stepper li {
+  min-width: 0;
+}
+.automation-stepper button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 54px;
+  padding: 10px 0 16px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 500;
+  text-align: start;
+  box-shadow: none;
+  transition: color 160ms ease;
+}
+.automation-stepper button:not(:disabled):hover {
+  background: transparent;
+  color: var(--ink);
+}
+.automation-stepper button[aria-current="step"] {
+  color: var(--ink);
+  font-weight: 600;
+}
+.automation-stepper button[aria-current="step"]::after {
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 2px;
+  background: var(--button-bg);
+  content: "";
+}
+.automation-step-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 25px;
+  width: 25px;
+  height: 25px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+[aria-current="step"] > .automation-step-number {
+  background: var(--button-bg);
+  border-color: var(--button-bg);
+  color: var(--button-ink);
+}
+.automation-stepper [data-complete="true"] .automation-step-number {
+  color: var(--primary);
+  border-color: var(--control-border);
+}
+.automation-step {
+  min-width: 0;
+  animation: automation-step-forward 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.automation-step[data-direction="backward"] {
+  animation-name: automation-step-backward;
+}
+.automation-step > :is(h2, h3) {
+  margin: 0;
+  color: var(--ink);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.025em;
+}
+.automation-step-intro {
+  margin: 8px 0 20px;
+  max-width: 58ch;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.65;
+}
+.automation-panel-builder .automation-main-fields {
+  grid-template-columns: minmax(0, 1fr);
+}
+.automation-panel-builder .automation-trade-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+.automation-panel-builder .automation-condition-row {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 18px 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+}
+.automation-panel-builder .automation-condition-group {
+  margin-block: 4px;
+}
+.automation-panel-builder .automation-advanced {
+  margin-top: 8px;
+}
+.automation-panel-builder .automation-advanced summary {
+  align-items: center;
+  min-height: 52px;
+  font-size: 13px;
+  font-weight: 550;
+}
+.automation-step-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 24px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+.automation-step-actions > button {
+  min-height: 44px;
+}
+.automation-step-actions > button:last-child {
+  margin-inline-start: auto;
+}
+.automation-save-hint {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.automation-review-list {
+  display: grid;
+  gap: 0;
+  margin: 8px 0 24px;
+  font-size: 14px;
+}
+.automation-review-list > div {
+  display: grid;
+  position: relative;
+  grid-template-columns: minmax(100px, 0.65fr) minmax(0, 1.7fr);
+  align-items: start;
+  column-gap: 20px;
+  row-gap: 6px;
+  padding: 18px 56px 18px 0;
+  border-bottom: 1px solid var(--border);
+  min-width: 0;
+}
+.automation-review-list dt {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.automation-review-list dd {
+  margin: 0;
+  min-width: 0;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.automation-review-edit {
+  min-height: 44px;
+  margin-block: -10px;
+  padding: 10px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.automation-review-list dt .automation-review-edit {
+  position: absolute;
+  inset-block-start: 8px;
+  inset-inline-end: 0;
+  margin: 0;
+}
+.automation-review-edit:hover {
+  color: var(--primary-hover);
+  background: var(--surface-raised);
+}
+.automation-name {
+  margin-top: 26px;
+}
+.automation-builder-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  margin-top: 28px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.automation-builder-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@keyframes automation-step-forward {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+@keyframes automation-step-backward {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+@media (max-width: 680px) {
+  .automation-stepper {
+    margin-bottom: 24px;
+  }
+  .automation-stepper ol {
+    gap: 12px;
+  }
+  .automation-stepper button {
+    gap: 7px;
+    font-size: 13px;
+  }
+  .automation-step > :is(h2, h3) {
+    font-size: 20px;
+  }
+  .automation-step-intro {
+    margin-bottom: 20px;
+  }
+  .automation-review-list > div {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .automation-review-list dt {
+    grid-column: 1;
+  }
+  .automation-review-list dd {
+    grid-column: 1;
+    grid-row: auto;
+  }
+  .automation-review-edit {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}
+@media (max-width: 390px) {
+  .automation-panel-builder .automation-trade-fields,
+  .automation-panel-builder .automation-condition-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .automation-stepper ol {
+    gap: 8px;
+  }
+  .automation-stepper button {
+    gap: 6px;
+    font-size: 12px;
+  }
+  .automation-step-number {
+    width: 22px;
+    height: 22px;
+    flex-basis: 22px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .automation-step {
+    animation: none;
+  }
+  .automation-stepper button {
+    transition: none;
+  }
+}

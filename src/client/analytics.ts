@@ -7,6 +7,7 @@ export const ANALYTICS_EVENTS = [
   "landing_cta_clicked",
   "navigation_clicked",
   "editor_changed",
+  "automation_step_viewed",
   "wallet_connect_clicked",
   "wallet_connected",
   "editor_select_clicked",
@@ -31,6 +32,7 @@ export type AnalyticsEvent = (typeof ANALYTICS_EVENTS)[number];
 export type AnalyticsProperties = {
   share_method?: "copy_link" | "download_image";
   mode?: "demo" | "live";
+  step?: "trade" | "trigger" | "review";
   editor?: "visual" | "actions";
   action?: "buy" | "sell" | "dca" | "both";
   source?: "landing" | "portfolio" | "rules" | "plans" | "activity";
@@ -43,6 +45,7 @@ export type AnalyticsProperties = {
 const enums: Record<string, readonly string[]> = {
   share_method: ["copy_link", "download_image"],
   mode: ["demo", "live"],
+  step: ["trade", "trigger", "review"],
   editor: ["visual", "actions"],
   action: ["buy", "sell", "dca", "both"],
   source: ["landing", "portfolio", "rules", "plans", "activity"],
