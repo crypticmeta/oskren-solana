@@ -46,3 +46,9 @@ The prior three fixes are documented in the [14 December review](strategy-vault-
 ## Tooling limitation
 
 Automatic safety review blocked one delegated attack-simulation task, stating possible cybersecurity risk. No result is claimed from that task. The completed work consists of defensive source inspection, validation of security rules, reference-property checks and isolated local runtime regression tests; it does not represent a completed offensive exploit assessment.
+
+## SBPF v3 deployment follow-up
+
+The hashes and 37-case runtime result above describe the original SBPF v0 review artifact. Mainnet's current feature set requires SBPF v3 for new program deployments. Rebuilding the same production Rust with cargo-build-sbf 4.6.0 and platform tools v1.58 produces a 98,048-byte v3 ELF (`8e03b84d2826ea23fc8125ac70190f1f96122ca7814827c1cd2c97a99d725f79`). The deployment file appends zero padding to reuse the already funded 110,480-byte buffer; its SHA-256 is `5b52dbfb64d657ed2d0cf67701ddb9a7607fb0761a05f980af209b96432cb570`.
+
+All **38 local runtime checks passed** using Agave 4.5.0 against that exact padded file. The newer SPL Token implementation recalculates wrapped SOL reserve from current rent during `SyncNative`. An outdated fixture assumed a 5,000,000-lamport reserve. The ordinary fixture now asserts the validator's actual rent, and a separate over-reserved fixture verifies that the owner can recover the additional wrapped SOL. No production contract logic changed. [V3 machine-readable evidence](verification/strategy-vault-sbpf-v3-2026-12-15.json) records the artifact and runtime results. The mock-router and unsigned-simulation limits still apply.

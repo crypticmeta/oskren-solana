@@ -45,7 +45,8 @@ const testAddress = (label) =>
   getAddressDecoder().decode(createHash("sha256").update(label).digest());
 const SYSTEM = "11111111111111111111111111111111";
 const WSOL = "So11111111111111111111111111111111111111112";
-const NATIVE_RESERVE = 5_000_000;
+// Fixtures load before startup; assert the validator's current rent below.
+const NATIVE_RESERVE = 2_039_280;
 const [poolAuthority] = await getProgramDerivedAddress({
   programAddress: JUPITER_PROGRAM,
   seeds: [Buffer.from("pool")],
@@ -79,7 +80,7 @@ function tokenBytes(
   owner,
   mint,
   amount,
-  { delegated = false, close = false } = {},
+  { delegated = false, close = false, nativeReserve = NATIVE_RESERVE } = {},
 ) {
   const bytes = Buffer.alloc(165);
   keyBytes(mint).copy(bytes, 0);
@@ -88,7 +89,7 @@ function tokenBytes(
   bytes[108] = 1;
   if (mint === WSOL) {
     bytes.writeUInt32LE(1, 109);
-    bytes.writeBigUInt64LE(BigInt(NATIVE_RESERVE), 113);
+    bytes.writeBigUInt64LE(BigInt(nativeReserve), 113);
   }
   if (delegated) {
     bytes.writeUInt32LE(1, 72);
@@ -106,7 +107,9 @@ function addToken(pubkey, owner, mint, amount, options) {
     pubkey,
     TOKEN_PROGRAM,
     tokenBytes(owner, mint, amount, options),
-    mint === WSOL ? NATIVE_RESERVE + amount : 2_000_000,
+    mint === WSOL
+      ? (options?.nativeReserve ?? NATIVE_RESERVE) + amount
+      : 2_000_000,
   );
 }
 addAccount(fixture.assetMint, TOKEN_PROGRAM, mintBytes());
@@ -192,6 +195,17 @@ async function vaultFixture(options = {}) {
 const normal = await vaultFixture();
 const isolated = await vaultFixture();
 const native = await vaultFixture({ assetMint: WSOL });
+const overReservedNative = await vaultFixture({ assetMint: WSOL });
+const excessNativeReserve = 5_000_000 - NATIVE_RESERVE;
+addToken(
+  overReservedNative.assetTokenAccount,
+  overReservedNative.vault,
+  WSOL,
+  1000,
+  {
+    nativeReserve: 5_000_000,
+  },
+);
 const expired = await vaultFixture({ expiresAt: 1n });
 const spent = await vaultFixture({ buySpent: 99_999_995n });
 const rate = await vaultFixture({ minBuyRate: 2_000_000_000n });
@@ -428,6 +442,11 @@ try {
     await wait(250);
   }
   latest = await rpc("getLatestBlockhash", [{ commitment: "processed" }]);
+  assert.equal(
+    await rpc("getMinimumBalanceForRentExemption", [165]),
+    NATIVE_RESERVE,
+    "native-token fixture reserve must match the validator's current rent",
+  );
   await success(
     "System CPI initialization and ABI",
     [await buildInitializeInstruction(init)],
@@ -563,6 +582,48 @@ try {
       assert.equal(r.accounts[2].lamports, NATIVE_RESERVE + 1025);
     },
     native.owner,
+  );
+  await success(
+    "over-reserved WSOL sync exposes excess reserve for owner recovery",
+    [
+      {
+        programAddress: address(TOKEN_PROGRAM),
+        accounts: [
+          {
+            address: address(overReservedNative.assetTokenAccount),
+            role: AccountRole.WRITABLE,
+          },
+        ],
+        data: Uint8Array.of(17),
+      },
+      await buildWithdrawInstruction({
+        ...control(overReservedNative),
+        assetMint: WSOL,
+        direction: "sell",
+        amount: BigInt(1000 + excessNativeReserve),
+      }),
+    ],
+    [
+      overReservedNative.vault,
+      overReservedNative.assetTokenAccount,
+      overReservedNative.ownerAsset,
+    ],
+    (r) => {
+      assert.equal(
+        r.accounts[0].data[0],
+        accounts.get(overReservedNative.vault).account.data[0],
+      );
+      const sourceBytes = Buffer.from(r.accounts[1].data[0], "base64");
+      assert.equal(sourceBytes.readBigUInt64LE(113), BigInt(NATIVE_RESERVE));
+      assert.equal(amount(r.accounts[1]), 0n);
+      assert.equal(r.accounts[1].lamports, NATIVE_RESERVE);
+      assert.equal(amount(r.accounts[2]), BigInt(1000 + excessNativeReserve));
+      assert.equal(
+        r.accounts[2].lamports,
+        NATIVE_RESERVE + 1000 + excessNativeReserve,
+      );
+    },
+    overReservedNative.owner,
   );
   await success(
     "buy uses actual Token CPI and increments nonce",

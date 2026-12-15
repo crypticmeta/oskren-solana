@@ -5,7 +5,7 @@ This program gives a delegated worker bounded trading authority over a separate 
 ## Supported custody and execution
 
 - One mainnet USDC / classic SPL-token pair per strategy. Wrapped SOL is supported as a classic token with native-reserve conservation; unwrapping is an owner action outside the swap route.
-- The PDA is derived from `[b"strategy", owner32, uuid16]` under the **configured, actually deployed program address**. This repository does not prescribe a mainnet program address.
+- The PDA is derived from `[b"strategy", owner32, uuid16]` under the configured program address. The verified mainnet program is [`TY7pSVTYBxEQVL4PzYB6eNbUzGF9QWg4F7jbEPAbUEk`](https://explorer.solana.com/address/TY7pSVTYBxEQVL4PzYB6eNbUzGF9QWg4F7jbEPAbUEk); see the [15 December deployment record](../../docs/strategy-vault-mainnet-deployment-2026-12-15.md).
 - Each token stays in its canonical vault ATA. The owner funds those ATAs after or alongside initialization. Empty ATAs must be created separately, for example through the Associated Token program's idempotent creation instruction.
 - The delegate can invoke only the allowlisted Jupiter V6 `route`, `shared_accounts_route`, `route_v2` and `shared_accounts_route_v2` exact-input instructions. Token-2022 writable accounts and other writable token accounts controlled or delegated to the vault are rejected.
 - Both cumulative budgets and per-trade input caps use atomic token units. Selling never replenishes the cumulative buy allowance. Nonces advance after verified settlement, and every trade has a bounded slot deadline.
@@ -53,7 +53,7 @@ The [14 December 2026 engineering review](../../docs/strategy-vault-audit-2026-1
 
 The [15 December defensive security review](../../docs/strategy-vault-security-review-2026-12-15.md) adds independent arithmetic-reference checks and lifecycle/isolation runtime regressions, records remaining risks, and distinguishes completed defensive checks from unperformed exploit and mainnet integration work.
 
-Build artifacts and auto-generated deployment keypairs remain under ignored `target/`; never copy them into source or logs. Mainnet deployment, upgrade-authority choice, independent security review and separately authorized funded end-to-end Jupiter validation remain release requirements.
+Build artifacts and auto-generated deployment keypairs remain under ignored `target/`; never copy them into source or logs. Mainnet deployment is verified, with upgrade authority retained. The exact deployed v3 artifact passed 38 local runtime checks. Independent security review and separately authorized funded end-to-end Jupiter validation remain release requirements; program deployment does not establish application deployment or live trading.
 
 References checked during implementation: [Solana CPI](https://solana.com/developers/docs/core/cpi), [Jupiter raw swap build](https://developers.jup.ag/docs/swap/build), and the [official Jupiter CPI IDL](https://github.com/jup-ag/jupiter-cpi/blob/main/idl.json). The archived IDL was used to confirm existing route discriminators; runtime quotes/instructions must still be checked against the maintained Build API.
 

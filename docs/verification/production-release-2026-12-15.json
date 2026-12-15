@@ -1,0 +1,67 @@
+{
+  "releaseId": "20261215T061051Z-3180e04173e7",
+  "gitCommit": "316d740ba653979c2451cb32bca89d9c6935302e",
+  "imageId": "sha256:cac70c755ce33de594ef5d46e171f7cec79526d3b79c2692136422a342bc468d",
+  "databaseStatePreserved": true,
+  "health": {
+    "database": "ready",
+    "worker": "ready",
+    "mode": "persistent-strategies-and-wallet-approved"
+  },
+  "automationEnabled": false,
+  "allowedOwners": "",
+  "programAddress": "TY7pSVTYBxEQVL4PzYB6eNbUzGF9QWg4F7jbEPAbUEk",
+  "executorAddress": "5UAhGptDC6GvRWxqzvHaEV3rkpZd3CKQGoeeuYU5Fa5",
+  "smartContractDeployed": true,
+  "smartContractVerified": true,
+  "binarySha256": "5b52dbfb64d657ed2d0cf67701ddb9a7607fb0761a05f980af209b96432cb570",
+  "executorSecretWorkerOnly": true,
+  "appHelperMovedFunds": false,
+  "liveTradingVerified": false,
+  "unrelatedContainerIdsPreserved": true,
+  "postgresContainerPreserved": true,
+  "proxyPreserved": true,
+  "httpChecks": {
+    "releaseId": "20261215T061051Z-3180e04173e7",
+    "gitCommit": "316d740ba653979c2451cb32bca89d9c6935302e",
+    "health": {
+      "database": "ready",
+      "worker": "ready",
+      "mode": "persistent-strategies-and-wallet-approved"
+    },
+    "accountPersists": true,
+    "cookieMaxAgeDays": 400,
+    "crossOriginWriteRejected": true,
+    "liveActivationBlocked": true,
+    "demoBuyOnce": {
+      "status": "completed",
+      "confirmedIntents": 1,
+      "simulatedUsdc": "10",
+      "browserRequired": false
+    },
+    "smartContractDeployed": true,
+    "programAddress": "TY7pSVTYBxEQVL4PzYB6eNbUzGF9QWg4F7jbEPAbUEk",
+    "realTradingFundsMoved": false
+  },
+  "browserChecks": {
+    "pagesLoaded": [
+      "https://app.oskren.space/",
+      "https://app.oskren.space/rules"
+    ],
+    "ruleActionsVisible": ["Buy once", "Sell once", "DCA"],
+    "connectWalletButtonsInHeader": 1,
+    "persistentStrategyEmptyStateLoaded": true,
+    "siteConsoleErrorsObserved": false,
+    "extensionConsoleErrorsObserved": [
+      "Phantom ethereum injection collision",
+      "Zerion isZerion injection collision"
+    ],
+    "viewportResizingPerformed": false
+  },
+  "imageProvenance": {
+    "contentFingerprintSha256": "0d06bf716255867401ef4a1e8ea93a0d44543fd05562c76db3aa7912c8f10f71",
+    "localConfigImageId": "sha256:22cb8d1a20316dd485ab76e5df13d8b0cb43e138de7ebbe5182d71298aa0badb",
+    "remoteImageIdKind": "OCI manifest digest",
+    "configAndRootfsMatch": true
+  }
+}

@@ -75,3 +75,7 @@ Back up the database privately and verify the backup can be read before applying
 A production installation needs its own backup retention, secret management, TLS renewal and availability monitoring. Keep database/admin interfaces private. Do not expose a development server as the production upstream.
 
 For the implemented quote, signature, submission and reconciliation contracts, see [wallet-approved execution](live-execution.md). Current verification limits are in [verification](verification/README.md).
+
+## Verified hosted release
+
+The [15 December 2026 release record](production-release-2026-12-15.md) records the deployed mainnet program, compatible app/worker, preserved production state and unattended Demo check. Real funded Jupiter execution remains unverified. That installation uses both environment files and the worker-only signing overlay; retain those inputs for future service operations.
