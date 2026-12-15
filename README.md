@@ -45,7 +45,7 @@ Each action follows only its connected conditions and triggers once. One branch 
 
 Demo fills use observed token/USD and USDC/USD prices, rounded to token atomic units. They **exclude routing, liquidity constraints, fees, slippage, price impact and network costs**. They are not executable quotes or predictions of real trading performance. Missing or stale prices block the affected evaluation or fill rather than being replaced with invented prices.
 
-For a persistent Demo instead, open [Rules → Automations](https://app.oskren.space/rules?surface=actions), name a Buy once strategy, choose a token and amount, and save the draft. Review and arm it, then inspect its status and execution in Plans and Activity. The worker continues while the browser is closed. DCA is optional and adds an installment size, interval and lifetime budget.
+For a persistent Demo instead, open [Rules → Automations](https://app.oskren.space/rules?surface=actions), name a Buy once strategy and choose a token and amount. Valid edits save automatically. Choose **Activate**, review the strategy and confirm, then inspect its status and execution in Plans and Activity. The worker continues while the browser is closed. DCA is optional and adds an installment size, interval and lifetime budget.
 
 ## Drafts and saved graph plans
 

@@ -28,6 +28,10 @@ A follow-up source check found that condition summaries still rounded exact user
 
 The final browser tab had no application console errors. Earlier extension-injection collisions and one local-origin mismatch were isolated from site behavior; the correct configured localhost origin was used for persistence checks. The local dev server was restarted during the audit after a SIGTERM; no application exception was reported. Browser automation timeouts were recovered with a fresh tab, and temporary viewport/network/media overrides were restored.
 
+After deployment of `d801629`, the public app preserved an entered `10.004` threshold in the visual node, generated description and activation review. Autosave acknowledged the edit. Explicit Demo activation returned to Plans and the graph completed with simulated trades; reopening Rules started a new draft. The deployed token picker returned canonical native SOL, WSOL and clearly distinguished other mints. Landing, editor and token-picker screenshots were refreshed from the public domains. Production Mixpanel ingestion confirmed the landing-to-app journey, saves, tests and Demo activation under one anonymous visitor. These verification visits are not organic-traffic measurements. Browser console entries on the public tab were limited to installed wallet-extension injection collisions; no application-origin error was observed.
+
+The [final release record](../production-release-2026-12-15.md) and [public evidence](final-ui-release-2026-12-15.json) identify the exact deployed app source separately from later documentation and screenshot updates.
+
 ## Checks and limits
 
 The complete application suite passed **760 tests across 61 files**, including database-backed replay/conflict checks and analytics privacy regressions. TypeScript checks passed. The source design detector reported zero primary findings and three advisory legacy status-dot colors; those references now use existing semantic tokens. The Impeccable audit and polish playbooks were applied to the rendered flows; this is not a WCAG conformance or performance benchmark claim.

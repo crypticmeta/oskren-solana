@@ -16,7 +16,7 @@ Demo uses real CoinGecko observations with simulated execution. An imported wall
 | Wallet compatibility        | Extension discovery/UI and API boundaries checked; complete user-owned provider/device matrix remains outstanding |
 | Profitability               | No profitability claim or historical performance result                                                           |
 
-The [current screenshots](../screenshots/) were captured from the public site on 8 December 2026 using the Codex in-app browser. The workspace was disconnected, in Demo, with explicitly labeled sample holdings and simulated trades. Public token mint addresses are not wallet identifiers. No wallet connection, signing, activation or transaction occurred while capturing them.
+The [current screenshots](../screenshots/) were refreshed from the public site on 15 December 2026 using the crypticmeta Chrome profile. Workspace captures use disconnected Demo mode with sample holdings and simulated trades. Public token mint addresses are not wallet identifiers. No wallet connection or signing was part of those captures. The [final UI audit](final-ui-audit-2026-12-15.md) records the responsive checks, autosave and condition-preview verification separately from funded Live execution.
 
 ## Run checks locally
 

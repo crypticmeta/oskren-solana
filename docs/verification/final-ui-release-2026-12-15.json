@@ -1,0 +1,58 @@
+{
+  "releaseId": "20261215T113452Z-6bcd0a85f3a3",
+  "gitCommit": "d8016294c82a7c5f9bb4cd3f7dcee741ee6f2318",
+  "publicOrigin": "https://app.oskren.space",
+  "databaseStatePreserved": true,
+  "health": {
+    "database": "ready",
+    "worker": "ready",
+    "mode": "persistent-strategies-and-wallet-approved"
+  },
+  "automationEnabled": false,
+  "allowedOwners": "",
+  "programAddress": "TY7pSVTYBxEQVL4PzYB6eNbUzGF9QWg4F7jbEPAbUEk",
+  "executorAddress": "5UAhGptDC6GvRWxqzvHaEV3rkpZd3CKQGoeeuYU5Fa5",
+  "smartContractUnchangedByAppRelease": true,
+  "smartContractPreviouslyVerified": true,
+  "binarySha256": "5b52dbfb64d657ed2d0cf67701ddb9a7607fb0761a05f980af209b96432cb570",
+  "executorSecretWorkerOnly": true,
+  "appHelperMovedFunds": false,
+  "liveTradingVerified": false,
+  "unrelatedContainerIdsPreserved": true,
+  "postgresContainerPreserved": true,
+  "proxyPreserved": true,
+  "httpChecks": {
+    "accountPersists": true,
+    "cookieMaxAgeDays": 400,
+    "crossOriginWriteRejected": true,
+    "liveActivationBlocked": true,
+    "demoBuyOnce": {
+      "status": "completed",
+      "confirmedIntents": 1,
+      "simulatedUsdc": "10",
+      "browserRequired": false
+    },
+    "realTradingFundsMoved": false
+  },
+  "imageProvenance": {
+    "sourceSha256": "6bcd0a85f3a305b16cb1392a69aec1fb64106edd5f0df7d9eda8b8ce6ac4be2e",
+    "contentFingerprintSha256": "1743024c33ce6abf505adf701217826ee88c6b44e988ffd57a7b41a849c18907",
+    "archiveSha256": "d16d571840412338e9239c6b1778d9a83a0a994a3194f94da3b44751785775b5",
+    "archiveBytes": 291892861,
+    "localConfigImageId": "sha256:4b7790b872cc82d8f7ecbe35ab07435d386b76738e1ba8d9d262849c6f1b5c5c",
+    "remoteManifestImageId": "sha256:fdf94900ec354ead55b0d096aa4cc26d00a364465bc823ecde33cd466c4a9eb7",
+    "configAndRootfsMatch": true
+  },
+  "stagingChecks": {
+    "databaseRestorePassed": true,
+    "migrationPreservedState": true,
+    "credentialRoundtripAndRevocationPassed": true,
+    "initialAttempt": "The temporary PostgreSQL initialization server shut down during restore.",
+    "fix": "Wait for the final TCP listener before restoring the isolated database.",
+    "authorizedRetryPassed": true
+  },
+  "limitations": [
+    "Funded Jupiter execution, sell or exit, owner revocation and withdrawal remain unverified.",
+    "HTTP Demo execution uses simulated funds."
+  ]
+}
