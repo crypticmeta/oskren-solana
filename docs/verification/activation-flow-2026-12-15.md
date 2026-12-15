@@ -4,7 +4,7 @@ Live automation activation is one owner-approved operation: review the allocatio
 
 The database-backed tests cover confirmation after browser closure, repeated submission, recovery between confirmation and arming, existing funded vault recovery without another deposit, cancellation before submission and after confirmation, and the confirmation/cancellation lock race. Missing funds, spent allowance, frozen/revoked policy, configuration changes and stale revisions cannot report successful activation. Submitted transactions retain their original reconciliation path. Tests use provider/chain fixtures, not real funds.
 
-**139 tests across nine files passed**, along with TypeScript, formatting and diff checks. A read-only independent source review found no material activation blocker. The production image build and release evidence are recorded separately after deployment.
+**143 tests across nine files passed**, along with TypeScript, formatting and diff checks. A read-only independent source review found no material activation blocker. The production image build and release evidence are recorded separately after deployment.
 
 Local browser checks used a separate database schema with Live execution disabled. A canonical SOL token was registered, a simulated 1-USDC buy strategy was activated with an unmet start condition, and Plans reported Monitoring. Pause/resume, keyboard-operated Details and Demo/Live switching worked. Eight cases covered 320, 390, 768 and 1440 CSS pixels in both themes without horizontal overflow. An additional mobile expanded-details check passed. Wallet extensions emitted their existing provider-injection collision; no application error was observed. Temporary theme and viewport changes were restored.
 

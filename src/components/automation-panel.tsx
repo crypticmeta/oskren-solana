@@ -347,6 +347,31 @@ export type AutomationSetupStep = 0 | 1 | 2;
 export function automationSetupStep(value: unknown): AutomationSetupStep {
   return value === 1 || value === 2 ? value : 0;
 }
+export function automationVaultTransferDisplay(
+  definition: AutomationDefinition,
+  operation: "initialize" | "revoke" | "withdraw_usdc" | "withdraw_token",
+  state: Pick<AppState, "assets">,
+  fallbackSymbol = "tokens",
+) {
+  const action = definition.action;
+  const direction = action.type === "dca" ? action.direction : action.type;
+  const transfersTradeToken =
+    operation === "withdraw_token" ||
+    (operation === "initialize" && direction === "sell");
+  if (!transfersTradeToken) return { symbol: "USDC", note: undefined };
+  const asset = state.assets.find((asset) => asset.id === action.assetId);
+  if (!asset) return { symbol: fallbackSymbol, note: undefined };
+  const display = tradeAssetDisplay(asset);
+  return {
+    symbol: display.symbol,
+    note: display.isWrappedSol
+      ? operation === "withdraw_token"
+        ? "Returned as wrapped SOL in your wallet."
+        : "Only your wrapped SOL balance funds this allocation. Native SOL for network fees is separate."
+      : undefined,
+  };
+}
+
 export function automationSetupName(
   draft: AutomationFormDraft,
   state: Pick<AppState, "assets">,
@@ -3051,10 +3076,13 @@ export function AutomationPanel({
                         }}
                       >
                         Withdraw{" "}
-                        {state.assets.find(
-                          (asset) =>
-                            asset.id === strategy.definition.action.assetId,
-                        )?.symbol || "tokens"}
+                        {
+                          automationVaultTransferDisplay(
+                            strategy.definition,
+                            "withdraw_token",
+                            state,
+                          ).symbol
+                        }
                       </button>
                     </>
                   )}
@@ -3262,7 +3290,7 @@ export function AutomationPanel({
               <dd>
                 {setup.prepared.summary.operation === "revoke"
                   ? "No funds transferred"
-                  : `${automationAmountLabel(setup.prepared.summary.inputAmountAtomic, setup.prepared.summary.inputDecimals)} ${setup.prepared.summary.inputSymbol}`}
+                  : `${automationAmountLabel(setup.prepared.summary.inputAmountAtomic, setup.prepared.summary.inputDecimals)} ${automationVaultTransferDisplay(setup.strategy.definition, setup.prepared.summary.operation, state, setup.prepared.summary.inputSymbol).symbol}`}
               </dd>
             </div>
             <div>
@@ -3300,6 +3328,21 @@ export function AutomationPanel({
           {setup.prepared.summary.operation === "initialize" && (
             <p className="automation-hint">
               Network fees and account rent also require SOL.
+            </p>
+          )}
+          {automationVaultTransferDisplay(
+            setup.strategy.definition,
+            setup.prepared.summary.operation,
+            state,
+          ).note && (
+            <p className="automation-hint">
+              {
+                automationVaultTransferDisplay(
+                  setup.strategy.definition,
+                  setup.prepared.summary.operation,
+                  state,
+                ).note
+              }
             </p>
           )}
           <label className="automation-wallet-choice">
@@ -3365,14 +3408,30 @@ export function AutomationPanel({
             amount to return to your verified wallet; your wallet will review
             the transaction before signing.
           </p>
+          {automationVaultTransferDisplay(
+            withdrawal.strategy.definition,
+            withdrawal.operation,
+            state,
+          ).note && (
+            <p className="automation-hint">
+              {
+                automationVaultTransferDisplay(
+                  withdrawal.strategy.definition,
+                  withdrawal.operation,
+                  state,
+                ).note
+              }
+            </p>
+          )}
           <label className="automation-wallet-choice">
             Amount ·{" "}
-            {withdrawal.operation === "withdraw_usdc"
-              ? "USDC"
-              : state.assets.find(
-                  (asset) =>
-                    asset.id === withdrawal.strategy.definition.action.assetId,
-                )?.symbol || "tokens"}
+            {
+              automationVaultTransferDisplay(
+                withdrawal.strategy.definition,
+                withdrawal.operation,
+                state,
+              ).symbol
+            }
             <input
               inputMode="decimal"
               value={withdrawalAmount}

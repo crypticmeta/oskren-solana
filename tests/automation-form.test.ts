@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ASSETS } from "../src/core/registry";
 import {
   automationDefinitionFromDraft,
+  automationVaultTransferDisplay,
   automationAmountLabel,
   automationDefinitionFingerprint,
   automationDraftFromDefinition,
@@ -242,5 +243,73 @@ describe("automation form serialisation", () => {
       "0.123456789123456789",
     );
     expect(automationAmountLabel("1234567123456", 6)).toBe("1,234,567.123456");
+  });
+});
+
+describe("vault transfer token identity", () => {
+  const wrapped = {
+    id: "solana:So11111111111111111111111111111111111111112",
+    symbol: "WSOL",
+    name: "Wrapped SOL",
+    mint: "So11111111111111111111111111111111111111112",
+    decimals: 9,
+    canSell: true,
+  };
+  const tokens = { assets: [...ASSETS, wrapped] };
+  it("keeps Buy funding in USDC while explaining wrapped SOL withdrawal", () => {
+    const definition = automationDefinitionFromDraft(
+      { ...draft(), assetId: wrapped.id },
+      tokens,
+    );
+    expect(
+      automationVaultTransferDisplay(definition, "initialize", tokens),
+    ).toEqual({ symbol: "USDC", note: undefined });
+    expect(
+      automationVaultTransferDisplay(definition, "withdraw_usdc", tokens),
+    ).toEqual({ symbol: "USDC", note: undefined });
+    expect(
+      automationVaultTransferDisplay(definition, "withdraw_token", tokens),
+    ).toEqual({
+      symbol: "SOL",
+      note: "Returned as wrapped SOL in your wallet.",
+    });
+  });
+  it.each(["sell", "dca"] as const)(
+    "explains that %s allocation uses only wrapped holdings",
+    (kind) => {
+      const definition = automationDefinitionFromDraft(
+        {
+          ...draft(),
+          kind,
+          direction: "sell",
+          assetId: wrapped.id,
+          budget: "100",
+          intervalMinutes: "30",
+        },
+        tokens,
+      );
+      const display = automationVaultTransferDisplay(
+        definition,
+        "initialize",
+        tokens,
+      );
+      expect(display.symbol).toBe("SOL");
+      expect(display.note).toContain("Only your wrapped SOL balance");
+    },
+  );
+  it("does not alias a different mint merely labelled WSOL", () => {
+    const impostor = {
+      assets: [
+        ...ASSETS,
+        { ...wrapped, mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" },
+      ],
+    };
+    const definition = automationDefinitionFromDraft(
+      { ...draft(), kind: "sell", assetId: wrapped.id },
+      impostor,
+    );
+    expect(
+      automationVaultTransferDisplay(definition, "initialize", impostor),
+    ).toEqual({ symbol: "WSOL", note: undefined });
   });
 });
