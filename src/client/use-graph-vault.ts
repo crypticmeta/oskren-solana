@@ -299,7 +299,11 @@ export function useGraphVault({
       signedBatch.current = null;
       await notifyWorkspace(captured);
     } catch (cause) {
-      if (alive.current && captured === scope.current)
+      if (alive.current && captured === scope.current) {
+        if (!signedBatch.current && current.group.preparationOnly) {
+          setReview(null);
+          await notifyWorkspace(captured);
+        }
         setError(
           (cause instanceof Error
             ? cause.message
@@ -308,6 +312,7 @@ export function useGraphVault({
               ? " The signed batch is kept here. Retry submission or refresh status; do not create another deposit."
               : ""),
         );
+      }
     } finally {
       if (captured === scope.current) {
         busy.current = false;
@@ -373,7 +378,10 @@ export function useGraphVault({
     cancel: (group: GraphVaultGroup) => control(group, "cancel"),
     refresh,
     closeReview: () => {
-      if (!pending) setReview(null);
+      if (!pending) {
+        setReview(null);
+        if (!signedBatch.current) setError("");
+      }
     },
     retryingSubmission: !!signedBatch.current,
   };

@@ -27,7 +27,12 @@ import {
 } from "./automation-execution";
 import type { StoredAutomation } from "./automation";
 
-type Member = { strategyId: string; actionNodeId: string; assetId: string };
+type Member = {
+  strategyId: string;
+  actionNodeId: string;
+  assetId: string;
+  allocation?: import("../core/types").PlanAllocation;
+};
 function strategy(row: {
   id: string;
   definition: StoredAutomation["definition"];
@@ -62,6 +67,11 @@ export async function listGraphVaultGroups(
     `SELECT s.*,r.id request_id,r.status request_status,r.payload->>'vaultAddress' vault_address FROM ${table("automation_strategies")} s LEFT JOIN LATERAL (SELECT id,status,payload FROM ${table("automation_vault_requests")} WHERE strategy_id=s.id ORDER BY created_at DESC LIMIT 1) r ON true WHERE s.account_id=$1 AND s.id=ANY($2::text[])`,
     [owner, ids],
   );
+  const accepted = await pool.query(
+    `SELECT DISTINCT strategy_id FROM ${table("automation_vault_requests")} WHERE strategy_id=ANY($1::text[]) AND (execution IS NOT NULL OR status IN ('submitted','outcome_unknown','confirmed'))`,
+    [ids],
+  );
+  const acceptedIds = new Set(accepted.rows.map((r) => r.strategy_id));
   const byId = new Map(rows.rows.map((row) => [row.id, row]));
   const { budgets } = await listExecutionBudgets(owner);
   return {
@@ -71,6 +81,16 @@ export async function listGraphVaultGroups(
       executionBudget: budgets.find((b) => b.scopeId === `graph:${g.plan_id}`),
       revision: g.revision,
       status: g.status,
+      preparationOnly:
+        ["awaiting_approval", "cancelled"].includes(g.status) &&
+        (g.members as Member[]).every(
+          (m) =>
+            byId.has(m.strategyId) &&
+            !acceptedIds.has(m.strategyId) &&
+            ["draft", "stopped"].includes(
+              byId.get(m.strategyId).runtime.status,
+            ),
+        ),
       error: g.error || undefined,
       members: (g.members as Member[]).flatMap((member) => {
         const row = byId.get(member.strategyId);
@@ -136,14 +156,67 @@ export async function graphVaultCommand(owner: string, input: unknown) {
       const plan = state.plans.find((p) => p.id === cmd.planId);
       if (!plan || plan.executionMode !== "wallet" || !plan.flow)
         throw new AppError(404, "Live graph not found.");
+      if ((plan.revision ?? 0) !== cmd.revision)
+        throw new AppError(409, "Review the current draft revision.");
       const old = await db.query(
         `SELECT * FROM ${table("graph_vault_groups")} WHERE account_id=$1 AND plan_id=$2 FOR UPDATE`,
         [owner, plan.id],
       );
       if (old.rowCount) {
-        if (old.rows[0].revision !== cmd.revision)
-          throw new AppError(409, "Review the current graph revision.");
-        return old.rows[0].id as string;
+        const prior = old.rows[0];
+        const oldIds = (prior.members as Member[]).map((m) => m.strategyId);
+        const durable = await db.query(
+          `SELECT id FROM ${table("automation_vault_requests")} WHERE strategy_id=ANY($1::text[]) AND (execution IS NOT NULL OR status IN ('submitted','outcome_unknown','confirmed'))`,
+          [oldIds],
+        );
+        if (
+          prior.status === "awaiting_approval" &&
+          !durable.rowCount &&
+          plan.status === "draft" &&
+          !plan.activatedAt &&
+          plan.vaultGroupId === prior.id
+        ) {
+          if (state.portfolio)
+            state.portfolio = releaseAllocations(
+              state.portfolio,
+              plan.allocations,
+            );
+          delete plan.vaultGroupId;
+          delete plan.executionModel;
+          plan.allocations = [];
+        }
+        if (
+          plan.vaultGroupId ||
+          !["awaiting_approval", "cancelled"].includes(prior.status)
+        ) {
+          if (prior.revision !== cmd.revision)
+            throw new AppError(409, "Review the current graph revision.");
+          return prior.id as string;
+        }
+        if (
+          prior.revision === cmd.revision &&
+          prior.status === "awaiting_approval" &&
+          (prior.members as Member[]).every((m) => !!m.allocation)
+        )
+          return prior.id as string;
+        const ids = (prior.members as Member[]).map((m) => m.strategyId);
+        const accepted = await db.query(
+          `SELECT id FROM ${table("automation_vault_requests")} WHERE strategy_id=ANY($1::text[]) AND (execution IS NOT NULL OR status IN ('submitted','outcome_unknown','confirmed'))`,
+          [ids],
+        );
+        if (accepted.rowCount)
+          throw new AppError(
+            409,
+            "Funding is already being reconciled. Recover the existing vaults before changing this activation.",
+          );
+        await db.query(
+          `UPDATE ${table("automation_vault_requests")} SET activation=jsonb_build_object('status','cancelled','revision',0),updated_at=now() WHERE strategy_id=ANY($1::text[]) AND status='ready'`,
+          [ids],
+        );
+        await db.query(
+          `UPDATE ${table("automation_strategies")} SET runtime=jsonb_set(runtime,'{status}','"stopped"'::jsonb),updated_at=now() WHERE id=ANY($1::text[])`,
+          [ids],
+        );
       }
       if (
         plan.status !== "draft" ||
@@ -174,10 +247,10 @@ export async function graphVaultCommand(owner: string, input: unknown) {
         tokenRestrictions: fresh.tokenRestrictions,
         snapshotAt: new Date().toISOString(),
       };
-      let allocations, reserved;
+      let allocations;
       try {
         allocations = allocateFlow(plan.flow, state.portfolio, state.assets);
-        reserved = reserveAllocations(state.portfolio, allocations);
+        reserveAllocations(state.portfolio, allocations);
       } catch (error) {
         throw error instanceof AppError
           ? error
@@ -195,7 +268,7 @@ export async function graphVaultCommand(owner: string, input: unknown) {
         plan.name,
       );
       const count = await db.query(
-        `SELECT count(*)::int n FROM ${table("automation_strategies")} WHERE account_id=$1`,
+        `SELECT count(*)::int n FROM ${table("automation_strategies")} s WHERE s.account_id=$1 AND NOT (s.source_plan_id IS NOT NULL AND s.runtime->>'status'='stopped' AND NOT EXISTS(SELECT 1 FROM ${table("automation_vault_requests")} r WHERE r.strategy_id=s.id AND (r.execution IS NOT NULL OR r.status IN ('submitted','outcome_unknown','confirmed'))))`,
         [owner],
       );
       if (count.rows[0].n + compiled.length > 200)
@@ -220,19 +293,21 @@ export async function graphVaultCommand(owner: string, input: unknown) {
           strategyId,
           actionNodeId: item.actionNodeId,
           assetId: item.assetId,
+          allocation: allocations.find(
+            (a) =>
+              a.actionNodeId === item.actionNodeId &&
+              a.assetId === item.assetId,
+          ),
         });
       }
       const groupId = randomUUID();
-      await db.query(
-        `INSERT INTO ${table("graph_vault_groups")}(id,account_id,plan_id,revision,status,members) VALUES($1,$2,$3,$4,'awaiting_approval',$5)`,
+      const createdGroup = await db.query(
+        `INSERT INTO ${table("graph_vault_groups")}(id,account_id,plan_id,revision,status,members) VALUES($1,$2,$3,$4,'awaiting_approval',$5) ON CONFLICT(account_id,plan_id) DO UPDATE SET revision=EXCLUDED.revision,status='awaiting_approval',members=EXCLUDED.members,error=NULL,updated_at=now() RETURNING id`,
         [groupId, owner, plan.id, cmd.revision, JSON.stringify(members)],
       );
-      plan.executionModel = "vault";
-      plan.vaultGroupId = groupId;
-      plan.allocations = allocations;
-      state.portfolio = reserved;
+      // An unsigned review is not a plan activation or a portfolio reservation.
       state.hasAutomations = true;
-      return groupId;
+      return createdGroup.rows[0].id as string;
     });
     const row = await pool.query(
       `SELECT * FROM ${table("graph_vault_groups")} WHERE id=$1 AND account_id=$2`,
@@ -325,6 +400,16 @@ export async function graphVaultCommand(owner: string, input: unknown) {
       children.push(strategy(r.rows[0]));
     }
     if (cmd.type === "submit") {
+      if ((plan.revision ?? 0) !== group.revision)
+        throw new AppError(
+          409,
+          "This draft changed. Review its current version before funding.",
+        );
+      if (!plan.vaultGroupId && plan.status !== "draft")
+        throw new AppError(
+          409,
+          "Only an unstarted draft can accept this funding review.",
+        );
       if (
         !["awaiting_approval", "confirming", "needs_attention"].includes(
           group.status,
@@ -407,6 +492,20 @@ export async function graphVaultCommand(owner: string, input: unknown) {
           graphGroup: true,
         });
       }
+      if (!plan.vaultGroupId) {
+        const frozen = members
+          .map((m) => m.allocation)
+          .filter((a): a is import("../core/types").PlanAllocation => !!a);
+        if (frozen.length !== members.length || !state.portfolio)
+          throw new AppError(
+            409,
+            "Prepare a fresh funding review before signing.",
+          );
+        state.portfolio = reserveAllocations(state.portfolio, frozen);
+        plan.allocations = frozen;
+        plan.executionModel = "vault";
+        plan.vaultGroupId = group.id;
+      }
       // Entire signed batch commits before the worker may broadcast any member.
       await db.query(
         `UPDATE ${table("graph_vault_groups")} SET status='confirming',error=NULL,updated_at=now() WHERE id=$1`,
@@ -475,9 +574,31 @@ export async function graphVaultCommand(owner: string, input: unknown) {
         `UPDATE ${table("graph_vault_groups")} SET status=$2,error=NULL,updated_at=now() WHERE id=$1`,
         [group.id, status],
       );
+      if (
+        cmd.operation === "cancel" &&
+        !plan.activatedAt &&
+        plan.status === "draft"
+      ) {
+        const accepted = await db.query(
+          `SELECT id FROM ${table("automation_vault_requests")} WHERE strategy_id=ANY($1::text[]) AND (execution IS NOT NULL OR status IN ('submitted','outcome_unknown','confirmed'))`,
+          [members.map((m) => m.strategyId)],
+        );
+        if (!accepted.rowCount) {
+          if (state.portfolio)
+            state.portfolio = releaseAllocations(
+              state.portfolio,
+              plan.allocations,
+            );
+          delete plan.vaultGroupId;
+          delete plan.executionModel;
+          plan.allocations = [];
+        }
+      }
       plan.status =
         cmd.operation === "cancel"
-          ? "cancelled"
+          ? plan.vaultGroupId
+            ? "cancelled"
+            : "draft"
           : cmd.operation === "pause"
             ? "paused"
             : "active";
@@ -489,7 +610,7 @@ export async function graphVaultCommand(owner: string, input: unknown) {
 }
 export async function processGraphVaultGroups(limit = 20) {
   const rows = await pool.query(
-    `SELECT id,account_id FROM ${table("graph_vault_groups")} WHERE status IN ('awaiting_approval','confirming','needs_attention','monitoring','paused') ORDER BY updated_at LIMIT $1`,
+    `SELECT id,account_id FROM ${table("graph_vault_groups")} WHERE status IN ('confirming','needs_attention','monitoring','paused') ORDER BY updated_at LIMIT $1`,
     [limit],
   );
   for (const candidate of rows.rows)
@@ -501,17 +622,16 @@ export async function processGraphVaultGroups(limit = 20) {
       const group = q.rows[0];
       if (
         !group ||
-        ![
-          "awaiting_approval",
-          "confirming",
-          "needs_attention",
-          "monitoring",
-          "paused",
-        ].includes(group.status)
+        !["confirming", "needs_attention", "monitoring", "paused"].includes(
+          group.status,
+        )
       )
         return;
       const plan = state.plans.find((p) => p.id === group.plan_id);
       if (!plan) return;
+      if (!plan.activatedAt && group.status === "awaiting_approval") return;
+      if (plan.vaultGroupId !== group.id || plan.executionModel !== "vault")
+        return;
       await db.query(
         `UPDATE ${table("graph_vault_groups")} SET updated_at=now() WHERE id=$1`,
         [group.id],

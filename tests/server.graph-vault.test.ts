@@ -237,6 +237,129 @@ describe.skipIf(!process.env.DATABASE_URL)(
       await pool.query(`DROP SCHEMA "${process.env.DB_SCHEMA}" CASCADE`);
       await pool.end();
     });
+    it("releases a legacy unsigned preparation back to an editable draft without deleting recovery records", async () => {
+      const f = await fixture();
+      expect(
+        (await readState(f.account)).plans.find((p) => p.id === f.plan.id)!
+          .vaultGroupId,
+      ).toBe(f.groupId);
+      await control(f, "cancel");
+      const saved = await readState(f.account),
+        p = saved.plans.find((p) => p.id === f.plan.id)!;
+      expect(p.status).toBe("draft");
+      expect(p.vaultGroupId).toBeUndefined();
+      expect(p.executionModel).toBeUndefined();
+      expect((await listGraphVaultGroups(f.account)).groups[0].status).toBe(
+        "cancelled",
+      );
+      expect(
+        (await listGraphVaultGroups(f.account)).groups[0].preparationOnly,
+      ).toBe(true);
+      expect(
+        (
+          await pool.query(
+            `SELECT count(*)::int n FROM ${table("automation_vault_requests")} WHERE account_id=$1`,
+            [f.account],
+          )
+        ).rows[0].n,
+      ).toBe(2);
+      await expect(
+        command(f.account, {
+          type: "beginPlanEdit",
+          planId: f.plan.id,
+          expectedRevision: 0,
+        }),
+      ).resolves.toBeDefined();
+    });
+    it("never arms a legacy unsigned preparation merely because funding was observed outside submission", async () => {
+      const f = await fixture();
+      await pool.query(
+        `UPDATE ${table("automation_vault_requests")} SET status='confirmed' WHERE account_id=$1`,
+        [f.account],
+      );
+      for (const t of f.transactions) boundary.funded.add(t.strategyId);
+      await processGraphVaultGroups();
+      expect(
+        (await readState(f.account)).plans.find((p) => p.id === f.plan.id)!
+          .status,
+      ).toBe("draft");
+      const group = (await listGraphVaultGroups(f.account)).groups[0];
+      expect(group.status).toBe("awaiting_approval");
+      expect(group.preparationOnly).toBe(false);
+      expect(group.members.every((m) => m.runtime.status === "draft")).toBe(
+        true,
+      );
+    });
+    it("freezes the parent only when a signed review is durably accepted", async () => {
+      const f = await fixture();
+      const allocation = {
+        actionNodeId: "buy",
+        direction: "entry",
+        assetId: "bonk",
+        inputAssetId: "usd-coin",
+        allocatedAtomic: "10000000",
+        saleAtomic: "10000000",
+      };
+      await pool.query(
+        `UPDATE ${table("graph_vault_groups")} SET members=$2 WHERE id=$1`,
+        [
+          f.groupId,
+          JSON.stringify([
+            {
+              strategyId: f.transactions[0].strategyId,
+              actionNodeId: "buy",
+              assetId: "bonk",
+              allocation,
+            },
+          ]),
+        ],
+      );
+      await lockedState(f.account, async (state) => {
+        const p = state.plans.find((p) => p.id === f.plan.id)!;
+        delete p.vaultGroupId;
+        delete p.executionModel;
+        p.allocations = [];
+        state.portfolio = {
+          id: randomUUID(),
+          source: "wallet",
+          walletAddress: wallet,
+          snapshotAt: new Date().toISOString(),
+          balances: { "usd-coin": "100000000" },
+          reserved: {},
+          paperUsdcAtomic: "0",
+        };
+      });
+      expect(
+        (await listGraphVaultGroups(f.account)).groups[0].preparationOnly,
+      ).toBe(true);
+      await processGraphVaultGroups();
+      expect(
+        (await readState(f.account)).plans.find((p) => p.id === f.plan.id)!
+          .vaultGroupId,
+      ).toBeUndefined();
+      await submit(f, [f.transactions[0]]);
+      const accepted = await readState(f.account),
+        p = accepted.plans.find((p) => p.id === f.plan.id)!;
+      expect(p.vaultGroupId).toBe(f.groupId);
+      expect(p.executionModel).toBe("vault");
+      expect(accepted.portfolio!.reserved["usd-coin"]).toBe("10000000");
+      expect(
+        (await listGraphVaultGroups(f.account)).groups[0].preparationOnly,
+      ).toBe(false);
+      await control(f, "cancel");
+      expect(
+        (await readState(f.account)).plans.find((p) => p.id === f.plan.id)!
+          .status,
+      ).toBe("cancelled");
+      expect(
+        (
+          await pool.query(
+            `SELECT status FROM ${table("automation_vault_requests")} WHERE id=$1`,
+            [f.transactions[0].requestId],
+          )
+        ).rows[0].status,
+      ).toBe("submitted");
+    });
     it("rejects partial approval, then persists the complete signed batch atomically and replays identical bytes", async () => {
       const f = await fixture();
       await expect(submit(f, [f.transactions[0]])).rejects.toThrow(
@@ -473,7 +596,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       ).toBe("completed");
     });
 
-    it("freezes allocations from a fresh wallet snapshot and reuses the group after a repeated Activate", async () => {
+    it("prepares frozen review amounts without locking or reserving the draft", async () => {
       const f = await fixture();
       // Use a separate unfunded draft; the fixture graph already has a group.
       const state = await command(f.account, {
@@ -529,22 +652,94 @@ describe.skipIf(!process.env.DATABASE_URL)(
         ).toBe(true);
         expect((await listGraphVaultGroups(f.account)).groups).toHaveLength(2);
         const saved = await readState(f.account);
-        expect(saved.portfolio?.reserved["usd-coin"]).toBe("10000000");
+        expect(saved.portfolio?.reserved["usd-coin"] || "0").toBe("0");
         const prepared = saved.plans.find((p) => p.id === plan.id)!;
         expect(prepared.status).toBe("draft");
-        expect(prepared.allocations[0].saleAtomic).toBe("10000000");
+        expect(prepared.allocations).toEqual([]);
+        expect(prepared.vaultGroupId).toBeUndefined();
+        expect(prepared.executionModel).toBeUndefined();
+        expect(first.group?.preparationOnly).toBe(true);
         expect(
           (await listAutomations(f.account)).strategies.filter(
             (s) => s.sourcePlanId === plan.id,
           ),
         ).toHaveLength(1);
+        await command(f.account, {
+          type: "updateFlowPlan",
+          planId: plan.id,
+          expectedRevision: 0,
+          flow: plan.flow,
+        });
         await expect(
-          command(f.account, {
-            type: "beginPlanEdit",
-            planId: plan.id,
-            expectedRevision: 0,
+          graphVaultCommand(f.account, {
+            type: "submit",
+            groupId: first.group!.id,
+            mode: "wallet",
+            signedTransactions: first.transactions!.map((t) => ({
+              strategyId: t.strategyId,
+              requestId: t.requestId,
+              signedTransaction: "A".repeat(128),
+            })),
           }),
-        ).rejects.toThrow("vault allocation");
+        ).rejects.toThrow("draft changed");
+        const revised = await readState(f.account);
+        const third = await graphVaultCommand(f.account, {
+          type: "prepare",
+          planId: plan.id,
+          revision: revised.plans.find((p) => p.id === plan.id)!.revision!,
+          mode: "wallet",
+        });
+        expect(third.group?.id).toBe(first.group?.id);
+        expect(third.group?.members[0].strategyId).not.toBe(
+          first.group?.members[0].strategyId,
+        );
+        const oldRows = await pool.query(
+          `SELECT runtime FROM ${table("automation_strategies")} WHERE id=$1`,
+          [first.group!.members[0].strategyId],
+        );
+        expect(oldRows.rows[0].runtime.status).toBe("stopped");
+        await graphVaultCommand(f.account, {
+          type: "control",
+          groupId: third.group!.id,
+          mode: "wallet",
+          operation: "cancel",
+        });
+        const cancelled = await readState(f.account);
+        expect(cancelled.plans.find((p) => p.id === plan.id)!.status).toBe(
+          "draft",
+        );
+        expect(
+          cancelled.plans.find((p) => p.id === plan.id)!.vaultGroupId,
+        ).toBeUndefined();
+        const cancelledGroup = (
+          await listGraphVaultGroups(f.account)
+        ).groups.find((g) => g.id === third.group!.id)!;
+        expect(cancelledGroup.status).toBe("cancelled");
+        expect(cancelledGroup.preparationOnly).toBe(true);
+        // Repeated declined reviews retain recovery records without consuming the active allocation quota.
+        await pool.query(
+          `INSERT INTO ${table("automation_strategies")}(id,account_id,definition,runtime,execution_mode,source_plan_id) SELECT ids.id,s.account_id,s.definition,jsonb_set(s.runtime,'{status}','"stopped"'::jsonb),s.execution_mode,s.source_plan_id FROM unnest($1::text[]) AS ids(id) CROSS JOIN ${table("automation_strategies")} s WHERE s.id=$2`,
+          [
+            Array.from({ length: 201 }, () => randomUUID()),
+            first.group!.members[0].strategyId,
+          ],
+        );
+        const fresh = await graphVaultCommand(f.account, {
+          type: "prepare",
+          planId: plan.id,
+          revision: cancelled.plans.find((p) => p.id === plan.id)!.revision!,
+          mode: "wallet",
+        });
+        expect(fresh.group?.status).toBe("awaiting_approval");
+        expect(fresh.group?.preparationOnly).toBe(true);
+        expect(
+          (
+            await pool.query(
+              `SELECT count(*)::int n FROM ${table("automation_strategies")} WHERE id=$1`,
+              [first.group!.members[0].strategyId],
+            )
+          ).rows[0].n,
+        ).toBeGreaterThan(0);
       } finally {
         boundary.walletUsdc = "100000000";
         if (oldEnabled === undefined) delete process.env.AUTOMATION_ENABLED;

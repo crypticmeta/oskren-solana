@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import bs58 from "bs58";
 import { createReplayState, type Plan } from "../src/core";
 import { PlansView, ActivityView } from "../src/components/plan-views";
+import { GraphVaultProgress } from "../src/components/graph-vault-review";
+import type { GraphVaultGroup } from "../src/core/graph-vault-types";
 import { LandingRuleExample } from "../src/components/landing-rule-example";
 import { LandingPage } from "../src/components/landing-page";
 import { landingExamples } from "../src/server/landing-examples";
@@ -66,6 +68,45 @@ function fixture() {
   return { state, plan, now };
 }
 describe("authoritative graph presentation", () => {
+  it("keeps unsigned funding preparations editable drafts without an approval status", () => {
+    const { state, plan } = fixture();
+    plan.executionMode = "wallet";
+    plan.status = "draft";
+    const group: GraphVaultGroup = {
+      id: "unsigned-review",
+      planId: plan.id,
+      revision: 0,
+      status: "awaiting_approval",
+      preparationOnly: true,
+      members: [],
+    };
+    const html = renderToStaticMarkup(
+      createElement(PlansView, {
+        state,
+        command,
+        busy: false,
+        activate: () => {},
+        edit: () => {},
+        executionMode: "wallet",
+        vaultGroups: [group],
+      }),
+    );
+    expect(html).toContain("status-draft");
+    expect(html).toContain("Edit");
+    expect(html).not.toContain("Edit copy");
+    expect(html).not.toContain("Review activation");
+    expect(html).not.toContain("automatic vault execution");
+    const progress = renderToStaticMarkup(
+      createElement(GraphVaultProgress, {
+        controller: {
+          groups: [group],
+          pending: false,
+          error: "",
+        } as never,
+      }),
+    );
+    expect(progress).toBe("");
+  });
   it("uses dynamic catalog names in the plan title and portable share settings", () => {
     const { state, plan } = fixture();
     // A canonical test mint with representative RAY display metadata, not a real-token identity claim.

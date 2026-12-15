@@ -330,6 +330,9 @@ export function PlansView({
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
   const mode: ModeFilter = executionMode;
+  const committedVaultGroups = vaultGroups.filter(
+    (group) => !group.preparationOnly,
+  );
   const scopedPlans = state.plans.filter(
     (plan) => (plan.executionMode || "paper") === executionMode,
   );
@@ -345,8 +348,8 @@ export function PlansView({
         );
     return (
       (status === "all" ||
-        (vaultGroups.find((group) => group.planId === plan.id)?.status ||
-          plan.status) === status) &&
+        (committedVaultGroups.find((group) => group.planId === plan.id)
+          ?.status || plan.status) === status) &&
       (plan.executionMode || "paper") === mode &&
       `${text} ${plan.name}`.toLowerCase().includes(query.trim().toLowerCase())
     );
@@ -429,7 +432,12 @@ export function PlansView({
               );
               const both = plan.direction === "both";
               const vault = plan.executionModel === "vault";
-              const group = vaultGroups.find((item) => item.planId === plan.id);
+              const group = committedVaultGroups.find(
+                (item) => item.planId === plan.id,
+              );
+              const preparation = vaultGroups.find(
+                (item) => item.planId === plan.id && item.preparationOnly,
+              );
               const groupCopy = group ? graphVaultStatus(group) : undefined;
               const actions = both
                 ? (["entry", "exit"] as const)
@@ -734,15 +742,20 @@ export function PlansView({
                           }
                         />
                       </div>
-                      {vault && (
+                      {(vault ||
+                        BigInt(
+                          preparation?.executionBudget?.depositedLamports ||
+                            "0",
+                        ) > 0n) && (
                         <ExecutionBudgetPanel
                           scopeType="graph"
                           scopeId={plan.id}
                           accountId={state.ownerId}
                           walletAddress={state.walletAddress}
                           refundReady={
-                            !!group &&
-                            ["completed", "cancelled"].includes(group.status)
+                            ["completed", "cancelled"].includes(plan.status) ||
+                            (!!group &&
+                              ["completed", "cancelled"].includes(group.status))
                           }
                         />
                       )}

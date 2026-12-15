@@ -10,6 +10,32 @@ import {
 import type { Wallet, WalletAccount } from "@wallet-standard/base";
 import bs58 from "bs58";
 import nacl from "tweetnacl";
+import { randomUUID } from "node:crypto";
+import {
+  unsignedVaultTransaction,
+  createTokenAccount,
+  transferChecked,
+} from "../src/server/vault-transport";
+import {
+  buildInitializeInstruction,
+  deriveVaultAddress,
+  deriveTokenAccountAddress,
+  USDC_MINT,
+  MAX_U64,
+} from "../src/server/vault-protocol";
+import {
+  decodeSwapTransaction,
+  verifySignedSwap,
+} from "../src/server/live-transaction";
+
+vi.mock("../src/server/wallet", () => ({
+  solanaRpc: vi.fn(async () => ({
+    value: {
+      blockhash: "11111111111111111111111111111111",
+      lastValidBlockHeight: 100,
+    },
+  })),
+}));
 
 const registry = vi.hoisted(() => ({ wallets: [] as Wallet[] }));
 vi.mock("@wallet-standard/app", () => ({
@@ -245,6 +271,70 @@ describe("Graph funding batch approval", () => {
 });
 
 describe("Connected signing provider resolution", () => {
+  it("roundtrips the current seven-instruction CARS activation through client signing and exact server verification without broadcast", async () => {
+    const { wallet, owner } = fixture();
+    const mint = "CARSsxWPkpQWvfyRBwfGMGvysJBHdHGfE46X5MNgmeta";
+    const delegate = "5UAhGptDC6GvRWxqzvHaEV3rkpZd3CKQGoeeuYU5Fa5";
+    const programAddress = "TY7pSVTYBxEQVL4PzYB6eNbUzGF9QWg4F7jbEPAbUEk";
+    const id = randomUUID();
+    const vault = await deriveVaultAddress({ programAddress, owner, id });
+    const base = await deriveTokenAccountAddress({
+      owner: vault.address,
+      mint: USDC_MINT,
+    });
+    const token = await deriveTokenAccountAddress({
+      owner: vault.address,
+      mint,
+    });
+    const source = await deriveTokenAccountAddress({ owner, mint: USDC_MINT });
+    const reserve = Buffer.alloc(12);
+    reserve.writeUInt32LE(2);
+    reserve.writeBigUInt64LE(1_000_000n, 4);
+    const prepared = await unsignedVaultTransaction(owner, [
+      await buildInitializeInstruction({
+        programAddress,
+        owner,
+        delegate,
+        id,
+        assetMint: mint,
+        policyHash: new Uint8Array(32),
+        buyBudget: 10_000_000n,
+        maxBuyInput: 10_000_000n,
+        sellBudget: MAX_U64,
+        maxSellInput: MAX_U64,
+        permissions: { buy: true, sell: true },
+      }),
+      createTokenAccount(owner, vault.address, USDC_MINT, base),
+      createTokenAccount(owner, vault.address, mint, token),
+      transferChecked(source, USDC_MINT, base, owner, 10_000_000n, 6),
+      {
+        programAddress: address("11111111111111111111111111111111"),
+        accounts: [
+          { address: address(owner), role: 3 },
+          { address: address(delegate), role: 1 },
+        ],
+        data: reserve,
+      },
+    ]);
+    const decoded = decodeSwapTransaction(prepared.transactionBase64, owner);
+    expect(decoded.message.instructions).toHaveLength(7);
+    const approved = await signSwapTransaction(
+      wallet,
+      prepared.transactionBase64,
+      owner,
+    );
+    expect(
+      verifySignedSwap(
+        prepared.transactionBase64,
+        approved.signedTransaction,
+        owner,
+        decoded.messageHash,
+      ),
+    ).toBeTruthy();
+    const signed = decodeSwapTransaction(approved.signedTransaction, owner);
+    expect(signed.messageBytes.equals(decoded.messageBytes)).toBe(true);
+    expect(signed.messageHash).toBe(decoded.messageHash);
+  });
   it("uses only the exact connected verified owner, irrespective of registry order", () => {
     const first = fixture(),
       correct = fixture();
