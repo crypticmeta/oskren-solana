@@ -91,6 +91,8 @@ export type PlanStatus =
   | "cancelled";
 
 export interface Plan extends Condition {
+  executionModel?: "vault";
+  vaultGroupId?: string;
   /** Validated graph is authoritative; Condition fields support older readers only. */
   flow?: FlowGraph;
   actionEvaluations?: Record<string, EvaluationResult>;

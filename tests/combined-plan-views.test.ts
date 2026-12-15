@@ -185,7 +185,8 @@ describe("focused operational hierarchy", () => {
       {
         id: "event",
         at: new Date().toISOString(),
-        type: "wallet.verified",
+        type: "plan.created",
+        planId: state.plans[0].id,
         message: "A recorded decision",
       },
     ] as typeof state.activity;
@@ -198,6 +199,21 @@ describe("focused operational hierarchy", () => {
     expect(html).toContain('<details class="event-section activity-timeline">');
     expect(html).toContain("A recorded decision");
     expect(html).toContain("Prices and trade attempts");
+  });
+  it("keeps unscoped account events out of mode-specific trading history", () => {
+    const { state } = fixture();
+    state.activity = [
+      {
+        id: "global",
+        at: new Date().toISOString(),
+        type: "wallet.verified",
+        message: "Global wallet verification",
+      },
+    ];
+    const html = renderToStaticMarkup(
+      createElement(ActivityView, { state, command, busy: false, refresh }),
+    );
+    expect(html).not.toContain("Global wallet verification");
   });
   it("omits approval instructions for fully confirmed history without hiding results", () => {
     const { state, run } = fixture();

@@ -1,19 +1,87 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowRight, TriangleAlert } from "lucide-react";
 import { jsonRequest } from "@/client/use-workspace";
+import type { AppState, Plan } from "@/core/types";
 import type { AutomationRuntime } from "@/core/automation";
 import { time } from "@/client/format";
+
+interface OverviewStrategy {
+  runtime: AutomationRuntime;
+  sourcePlanId?: string;
+}
+export function summarizeAutomations(
+  strategies: readonly OverviewStrategy[],
+  plans: readonly Plan[],
+  executionMode: "paper" | "wallet",
+) {
+  const parents = plans.filter(
+    (plan) => (plan.executionMode ?? "paper") === executionMode,
+  );
+  const standalone = strategies.filter((strategy) => !strategy.sourcePlanId);
+  const active = standalone.filter(({ runtime }) =>
+    ["armed", "running", "paused"].includes(runtime.status),
+  );
+  const activeParents = parents.filter((plan) =>
+    ["active", "paused", "triggered"].includes(plan.status),
+  );
+  const parentIds = new Set(parents.map((plan) => plan.id));
+  // Keep orphaned allocations visible as one logical plan until workspace state refreshes.
+  const orphanGroups = Map.groupBy(
+    strategies.filter(
+      (strategy) =>
+        strategy.sourcePlanId && !parentIds.has(strategy.sourcePlanId),
+    ),
+    (strategy) => strategy.sourcePlanId!,
+  );
+  const orphanActive = [...orphanGroups.values()].filter((group) =>
+    group.some(({ runtime }) =>
+      ["armed", "running", "paused"].includes(runtime.status),
+    ),
+  );
+  return {
+    active: active.length + activeParents.length + orphanActive.length,
+    blocked:
+      active.filter(({ runtime }) => runtime.blockedReason).length +
+      activeParents.filter((plan) =>
+        strategies.some(
+          (strategy) =>
+            strategy.sourcePlanId === plan.id && strategy.runtime.blockedReason,
+        ),
+      ).length +
+      orphanActive.filter((group) =>
+        group.some(({ runtime }) => runtime.blockedReason),
+      ).length,
+    drafts:
+      standalone.filter(({ runtime }) => runtime.status === "draft").length +
+      parents.filter((plan) => plan.status === "draft").length +
+      [...orphanGroups.values()].filter((group) =>
+        group.every(({ runtime }) => runtime.status === "draft"),
+      ).length,
+    next:
+      strategies
+        .flatMap(({ runtime }) =>
+          runtime.status === "running" && runtime.nextDueAt
+            ? [runtime.nextDueAt]
+            : [],
+        )
+        .sort()[0] || null,
+  };
+}
 
 export function AutomationOverview({
   accountId,
   executionMode = "paper",
+  state,
 }: {
   accountId: string;
   executionMode?: "paper" | "wallet";
+  state?: Pick<AppState, "plans">;
 }) {
+  const currentPlans = useRef(state?.plans ?? []);
+  currentPlans.current = state?.plans ?? [];
   const [summary, setSummary] = useState<{
     active: number;
     blocked: number;
@@ -31,7 +99,7 @@ export function AutomationOverview({
       inFlight = true;
       try {
         const result = await jsonRequest<{
-          strategies: { runtime: AutomationRuntime }[];
+          strategies: OverviewStrategy[];
         }>(`/api/automations?mode=${executionMode}`, {
           signal: AbortSignal.any([
             controller.signal,
@@ -39,25 +107,13 @@ export function AutomationOverview({
           ]),
         });
         if (controller.signal.aborted) return;
-        const active = result.strategies.filter(({ runtime }) =>
-          ["armed", "running", "paused"].includes(runtime.status),
+        setSummary(
+          summarizeAutomations(
+            result.strategies,
+            currentPlans.current,
+            executionMode,
+          ),
         );
-        const next =
-          active
-            .flatMap(({ runtime }) =>
-              runtime.status === "running" && runtime.nextDueAt
-                ? [runtime.nextDueAt]
-                : [],
-            )
-            .sort()[0] || null;
-        setSummary({
-          active: active.length,
-          blocked: active.filter(({ runtime }) => runtime.blockedReason).length,
-          drafts: result.strategies.filter(
-            ({ runtime }) => runtime.status === "draft",
-          ).length,
-          next,
-        });
         setError(false);
       } catch {
         if (!controller.signal.aborted) setError(true);

@@ -379,12 +379,14 @@ export async function connectAndSign(
   return { address, signature: btoa(String.fromCharCode(...proof.signature)) };
 }
 
-/** Sign exactly one server-issued v0 swap. This feature signs only; it never broadcasts. */
-export async function signSwapTransaction(
+/** Approve a complete server-issued batch in one wallet invocation; never broadcasts. */
+export async function signSwapTransactions(
   wallet: Wallet,
-  transactionBase64: string,
+  transactions: readonly string[],
   expectedAddress?: string,
-): Promise<{ address: string; signedTransaction: string }> {
+): Promise<{ address: string; signedTransaction: string }[]> {
+  if (!transactions.length || transactions.length > 200)
+    throw new Error("Choose between one and 200 funding transactions.");
   requireWallet(wallet);
   const feature = wallet.features[SolanaSignTransaction] as
     SolanaSignTransactionFeature[typeof SolanaSignTransaction] | undefined;
@@ -413,49 +415,74 @@ export async function signSwapTransaction(
       "Reconnect the verified wallet account on Solana mainnet before approving this swap.",
     );
   const address = accountAddress(account);
-  if (
-    transactionBase64.length > 1800 ||
-    !/^[A-Za-z0-9+/]+={0,2}$/.test(transactionBase64)
-  )
-    throw new Error("The swap transaction is invalid. Request a fresh quote.");
-  const bytes = Uint8Array.from(atob(transactionBase64), (char) =>
-    char.charCodeAt(0),
-  );
-  const original = getTransactionDecoder().decode(bytes);
-  const message = getCompiledTransactionMessageDecoder().decode(
-    original.messageBytes,
-  );
-  if (
-    message.version !== 0 ||
-    message.header.numSignerAccounts !== 1 ||
-    message.staticAccounts[0] !== address
-  )
-    throw new Error(
-      "The quoted transaction is not authorized for this wallet account.",
-    );
-  const [result] = await feature.signTransaction({
-    account,
-    chain: "solana:mainnet",
-    transaction: bytes.slice(),
-  });
-  if (!result || result.signedTransaction.length > 1232)
-    throw new Error("The wallet returned an invalid signed transaction.");
-  const signed = getTransactionDecoder().decode(result.signedTransaction);
-  if (
-    signed.messageBytes.length !== original.messageBytes.length ||
-    !original.messageBytes.every(
-      (byte, index) => signed.messageBytes[index] === byte,
+  const originals = transactions.map((transactionBase64) => {
+    if (
+      transactionBase64.length > 1800 ||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(transactionBase64)
     )
-  )
-    throw new Error(
-      "The wallet changed the swap transaction. No swap was submitted.",
+      throw new Error(
+        "The swap transaction is invalid. Request a fresh quote.",
+      );
+    const bytes = Uint8Array.from(atob(transactionBase64), (char) =>
+      char.charCodeAt(0),
     );
-  if (!wallet.accounts.some((item) => item.address === address))
-    throw new Error(
-      "Your wallet account changed while approving. No swap was submitted.",
+    const original = getTransactionDecoder().decode(bytes);
+    const message = getCompiledTransactionMessageDecoder().decode(
+      original.messageBytes,
     );
-  return {
-    address,
-    signedTransaction: btoa(String.fromCharCode(...result.signedTransaction)),
-  };
+    if (
+      message.version !== 0 ||
+      message.header.numSignerAccounts !== 1 ||
+      message.staticAccounts[0] !== address
+    )
+      throw new Error(
+        "The quoted transaction is not authorized for this wallet account.",
+      );
+    return { original, bytes };
+  });
+  const results = await feature.signTransaction(
+    ...originals.map(({ bytes }) => ({
+      account,
+      chain: "solana:mainnet" as const,
+      transaction: bytes.slice(),
+    })),
+  );
+  if (results.length !== originals.length)
+    throw new Error(
+      "The wallet did not approve every funding transaction. Nothing was submitted.",
+    );
+  return results.map((result, index) => {
+    const { original } = originals[index];
+    if (!result || result.signedTransaction.length > 1232)
+      throw new Error("The wallet returned an invalid signed transaction.");
+    const signed = getTransactionDecoder().decode(result.signedTransaction);
+    if (
+      signed.messageBytes.length !== original.messageBytes.length ||
+      !original.messageBytes.every(
+        (byte, index) => signed.messageBytes[index] === byte,
+      )
+    )
+      throw new Error(
+        "The wallet changed the swap transaction. No swap was submitted.",
+      );
+    if (!wallet.accounts.some((item) => item.address === address))
+      throw new Error(
+        "Your wallet account changed while approving. No swap was submitted.",
+      );
+    return {
+      address,
+      signedTransaction: btoa(String.fromCharCode(...result.signedTransaction)),
+    };
+  });
+}
+
+/** Backwards-compatible single transaction approval. */
+export async function signSwapTransaction(
+  wallet: Wallet,
+  transactionBase64: string,
+  expectedAddress?: string,
+) {
+  return (
+    await signSwapTransactions(wallet, [transactionBase64], expectedAddress)
+  )[0];
 }

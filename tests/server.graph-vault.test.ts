@@ -1,0 +1,559 @@
+import "dotenv/config";
+import { randomUUID } from "node:crypto";
+import nacl from "tweetnacl";
+import bs58 from "bs58";
+import {
+  getTransactionDecoder,
+  getTransactionEncoder,
+  type Transaction,
+} from "@solana/kit";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import {
+  createAutomationRuntime,
+  automationDefinitionSchema,
+} from "../src/core/automation";
+
+process.env.DB_SCHEMA = `oskren_graph_vault_test_${process.pid}`;
+const boundary = vi.hoisted(() => ({
+  funded: new Set<string>(),
+  fees: 10000000,
+  walletUsdc: "100000000",
+}));
+vi.mock("../src/server/automation-execution", async (original) => {
+  const actual =
+    await original<typeof import("../src/server/automation-execution")>();
+  return {
+    ...actual,
+    requireAutomationFunding: vi.fn(
+      async (_owner: string, strategy: { id: string }) => {
+        if (!boundary.funded.has(strategy.id)) throw new Error("not funded");
+      },
+    ),
+    requireAutomationAuthority: vi.fn(async () => ({})),
+    vaultCommand: vi.fn(async (owner: string, input: unknown) => {
+      if ((input as { type: string }).type !== "prepare")
+        return actual.vaultCommand(owner, input);
+      // Owner-signing construction is covered by the existing execution suite.
+      return {
+        requestId: randomUUID(),
+        transactionBase64: "unsigned fixture",
+        vaultAddress: "fixture",
+        expiresAt: new Date(Date.now() + 60000).toISOString(),
+        summary: { operation: "initialize" },
+      };
+    }),
+  };
+});
+vi.mock("../src/server/wallet", async (original) => ({
+  ...(await original<typeof import("../src/server/wallet")>()),
+  readWalletTokenBalances: vi.fn(async () => ({
+    balances: { "usd-coin": boundary.walletUsdc },
+    assets: [],
+    tokenRestrictions: {},
+  })),
+  solanaRpc: vi.fn(async (method: string) => {
+    if (method === "getLatestBlockhash")
+      return {
+        value: {
+          blockhash: bs58.encode(new Uint8Array(32).fill(42)),
+          lastValidBlockHeight: 1000,
+        },
+      };
+    if (method === "getBalance") return { value: boundary.fees };
+    if (method === "getGenesisHash")
+      return "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
+    throw new Error(`Unexpected RPC ${method}`);
+  }),
+}));
+const { pool, migrate, table, transaction } = await import("../src/server/db");
+const { getSession, lockedState, readState } =
+  await import("../src/server/session");
+const { command } = await import("../src/server/commands");
+const { automationCommand, listAutomations } =
+  await import("../src/server/automation");
+const {
+  graphVaultCommand,
+  processGraphVaultGroups,
+  listGraphVaultGroups,
+  requireGraphExecutorReady,
+} = await import("../src/server/graph-vault");
+const { unsignedVaultTransaction } =
+  await import("../src/server/vault-transport");
+const { decodeSwapTransaction } =
+  await import("../src/server/live-transaction");
+const { vaultCommand, stageSignedVaultRequest } =
+  await import("../src/server/automation-execution");
+const keys = nacl.sign.keyPair();
+const wallet = bs58.encode(keys.publicKey);
+function sign(base64: string, invalid = false) {
+  const tx = getTransactionDecoder().decode(Buffer.from(base64, "base64"));
+  const signed = nacl.sign.detached(
+    new Uint8Array(tx.messageBytes),
+    keys.secretKey,
+  );
+  if (invalid) signed[0] ^= 1;
+  return Buffer.from(
+    getTransactionEncoder().encode({
+      ...tx,
+      signatures: { [wallet]: signed },
+    } as Transaction),
+  ).toString("base64");
+}
+async function fixture() {
+  const account = (await getSession(new Request("http://localhost/api/state")))
+    .id;
+  const state = await command(account, {
+    type: "createFlowPlan",
+    executionMode: "wallet",
+    flow: {
+      version: 1,
+      nodes: [
+        { id: "signal", type: "signal", assetId: "solana" },
+        {
+          id: "condition",
+          type: "condition",
+          operator: "gte",
+          threshold: "50",
+        },
+        { id: "buy", type: "buy", assetIds: ["bonk"], budgetUsdc: "10" },
+      ],
+      edges: [
+        { id: "a", source: "signal", target: "condition" },
+        { id: "b", source: "condition", target: "buy" },
+      ],
+    },
+  });
+  const plan = state.plans.at(-1)!;
+  const groupId = randomUUID();
+  const transactions = [];
+  const members = [];
+  for (let i = 0; i < 2; i++) {
+    const strategyId = randomUUID(),
+      requestId = randomUUID();
+    const definition = automationDefinitionSchema.parse({
+      name: `Graph allocation ${i}`,
+      action: { type: "buy", assetId: "bonk", amountAtomic: "10000000" },
+    });
+    await pool.query(
+      `INSERT INTO ${table("automation_strategies")}(id,account_id,definition,runtime,execution_mode,source_plan_id) VALUES($1,$2,$3,$4,'wallet',$5)`,
+      [
+        strategyId,
+        account,
+        JSON.stringify(definition),
+        JSON.stringify(createAutomationRuntime(strategyId)),
+        plan.id,
+      ],
+    );
+    const built = await unsignedVaultTransaction(wallet, []);
+    const decoded = decodeSwapTransaction(built.transactionBase64, wallet);
+    await pool.query(
+      `INSERT INTO ${table("automation_vault_requests")}(id,strategy_id,account_id,payload) VALUES($1,$2,$3,$4)`,
+      [
+        requestId,
+        strategyId,
+        account,
+        JSON.stringify({
+          ...built,
+          transaction: undefined,
+          owner: wallet,
+          messageHash: decoded.messageHash,
+          vaultAddress: wallet,
+          expiresAt: Date.now() + 60000,
+          summary: { operation: "initialize" },
+        }),
+      ],
+    );
+    transactions.push({
+      strategyId,
+      requestId,
+      signedTransaction: sign(built.transactionBase64),
+    });
+    members.push({ strategyId, actionNodeId: `buy-${i}`, assetId: "bonk" });
+  }
+  await pool.query(
+    `INSERT INTO ${table("graph_vault_groups")}(id,account_id,plan_id,revision,status,members) VALUES($1,$2,$3,0,'awaiting_approval',$4)`,
+    [groupId, account, plan.id, JSON.stringify(members)],
+  );
+  await lockedState(account, async (state) => {
+    const p = state.plans.find((p) => p.id === plan.id)!;
+    p.executionModel = "vault";
+    p.vaultGroupId = groupId;
+  });
+  return { account, plan, groupId, transactions, members };
+}
+const submit = (
+  f: Awaited<ReturnType<typeof fixture>>,
+  signedTransactions = f.transactions,
+) =>
+  graphVaultCommand(f.account, {
+    type: "submit",
+    groupId: f.groupId,
+    mode: "wallet",
+    signedTransactions,
+  });
+const control = (f: Awaited<ReturnType<typeof fixture>>, operation: string) =>
+  graphVaultCommand(f.account, {
+    type: "control",
+    groupId: f.groupId,
+    mode: "wallet",
+    operation,
+  });
+describe.skipIf(!process.env.DATABASE_URL)(
+  "graph funding group transaction and monitoring barrier",
+  () => {
+    beforeAll(async () => {
+      await migrate();
+    });
+    beforeEach(() => {
+      boundary.funded.clear();
+    });
+    afterAll(async () => {
+      await pool.query(`DROP SCHEMA "${process.env.DB_SCHEMA}" CASCADE`);
+      await pool.end();
+    });
+    it("rejects partial approval, then persists the complete signed batch atomically and replays identical bytes", async () => {
+      const f = await fixture();
+      await expect(submit(f, [f.transactions[0]])).rejects.toThrow(
+        "complete graph funding batch",
+      );
+      expect(
+        (
+          await pool.query(
+            `SELECT status FROM ${table("automation_vault_requests")} WHERE account_id=$1`,
+            [f.account],
+          )
+        ).rows.every((r) => r.status === "ready"),
+      ).toBe(true);
+      await submit(f);
+      await submit(f);
+      const requests = await pool.query(
+        `SELECT status,execution FROM ${table("automation_vault_requests")} WHERE account_id=$1`,
+        [f.account],
+      );
+      expect(requests.rows).toHaveLength(2);
+      expect(
+        requests.rows.every(
+          (r) =>
+            r.status === "submitted" &&
+            f.transactions.some(
+              (t) => t.signedTransaction === r.execution.signedTransaction,
+            ),
+        ),
+      ).toBe(true);
+      expect(
+        (await listAutomations(f.account)).strategies.every(
+          (s) => s.runtime.status === "draft",
+        ),
+      ).toBe(true);
+    });
+    it("rolls back the first signed outbox if the second signature is invalid", async () => {
+      const f = await fixture();
+      const invalid = structuredClone(f.transactions);
+      const req = await pool.query(
+        `SELECT payload FROM ${table("automation_vault_requests")} WHERE id=$1`,
+        [invalid[1].requestId],
+      );
+      invalid[1].signedTransaction = sign(
+        req.rows[0].payload.transactionBase64,
+        true,
+      );
+      await expect(submit(f, invalid)).rejects.toThrow();
+      expect(
+        (
+          await pool.query(
+            `SELECT status,execution FROM ${table("automation_vault_requests")} WHERE account_id=$1`,
+            [f.account],
+          )
+        ).rows.every((r) => r.status === "ready" && !r.execution),
+      ).toBe(true);
+    });
+    it("never arms a confirmed subset, verifies full funds for every child, then atomically starts all", async () => {
+      const f = await fixture();
+      await submit(f);
+      await pool.query(
+        `UPDATE ${table("automation_vault_requests")} SET status='confirmed' WHERE id=$1`,
+        [f.transactions[0].requestId],
+      );
+      boundary.funded.add(f.members[0].strategyId);
+      await processGraphVaultGroups(100);
+      expect(
+        (await listAutomations(f.account)).strategies.every(
+          (s) => s.runtime.status === "draft",
+        ),
+      ).toBe(true);
+      await pool.query(
+        `UPDATE ${table("automation_vault_requests")} SET status='confirmed' WHERE account_id=$1`,
+        [f.account],
+      );
+      await processGraphVaultGroups(100);
+      expect((await listGraphVaultGroups(f.account)).groups[0].status).toBe(
+        "needs_attention",
+      );
+      expect(
+        (await listAutomations(f.account)).strategies.every(
+          (s) => s.runtime.status === "draft",
+        ),
+      ).toBe(true);
+      boundary.funded.add(f.members[1].strategyId);
+      await processGraphVaultGroups(100);
+      expect((await listGraphVaultGroups(f.account)).groups[0].status).toBe(
+        "monitoring",
+      );
+      expect(
+        (await listAutomations(f.account)).strategies.every(
+          (s) => s.runtime.status === "armed",
+        ),
+      ).toBe(true);
+      expect(
+        (await readState(f.account)).plans.find((p) => p.id === f.plan.id)
+          ?.status,
+      ).toBe("active");
+    });
+    it("cancellation wins against later confirmations and cannot resume an unfunded draft", async () => {
+      const f = await fixture();
+      await submit(f);
+      await expect(control(f, "resume")).rejects.toThrow();
+      await control(f, "cancel");
+      f.members.forEach((m) => boundary.funded.add(m.strategyId));
+      await pool.query(
+        `UPDATE ${table("automation_vault_requests")} SET status='confirmed' WHERE account_id=$1`,
+        [f.account],
+      );
+      await processGraphVaultGroups(100);
+      expect(
+        (await listAutomations(f.account)).strategies.every(
+          (s) => s.runtime.status === "stopped",
+        ),
+      ).toBe(true);
+      expect((await listGraphVaultGroups(f.account)).groups[0].status).toBe(
+        "cancelled",
+      );
+    });
+    it("rejects child API bypass, parent legacy activation and cross-account submission", async () => {
+      const f = await fixture();
+      await expect(
+        automationCommand(f.account, {
+          type: "arm",
+          id: f.members[0].strategyId,
+          revision: 0,
+          mode: "wallet",
+        }),
+      ).rejects.toThrow("parent graph");
+      await expect(
+        vaultCommand(f.account, {
+          type: "submit",
+          id: f.members[0].strategyId,
+          requestId: f.transactions[0].requestId,
+          signedTransaction: f.transactions[0].signedTransaction,
+        }),
+      ).rejects.toThrow("complete graph batch");
+      await expect(
+        command(f.account, { type: "activate", planId: f.plan.id }),
+      ).rejects.toThrow("graph vault");
+      const stranger = (
+        await getSession(new Request("http://localhost/api/state"))
+      ).id;
+      expect((await listGraphVaultGroups(stranger)).groups).toHaveLength(0);
+      expect(
+        (await listGraphVaultGroups(f.account, "paper")).groups,
+      ).toHaveLength(0);
+      await expect(
+        graphVaultCommand(stranger, {
+          type: "submit",
+          groupId: f.groupId,
+          mode: "wallet",
+          signedTransactions: f.transactions,
+        }),
+      ).rejects.toThrow("not found");
+      expect(
+        (await listAutomations(f.account)).strategies.every(
+          (s) => s.sourcePlanId === f.plan.id,
+        ),
+      ).toBe(true);
+    });
+    it("pauses all other allocations after one stops and refuses misleading resume", async () => {
+      const f = await fixture();
+      await submit(f);
+      f.members.forEach((m) => boundary.funded.add(m.strategyId));
+      await pool.query(
+        `UPDATE ${table("automation_vault_requests")} SET status='confirmed' WHERE account_id=$1`,
+        [f.account],
+      );
+      await processGraphVaultGroups(100);
+      await submit(f); // exact replay is safe even after automatic activation
+      await pool.query(
+        `UPDATE ${table("automation_strategies")} SET runtime=jsonb_set(runtime,'{status}','"stopped"') WHERE id=$1`,
+        [f.members[0].strategyId],
+      );
+      await processGraphVaultGroups(100);
+      const statuses = (await listAutomations(f.account)).strategies
+        .map((s) => s.runtime.status)
+        .sort();
+      expect(statuses).toEqual(["paused", "stopped"]);
+      expect(
+        (await readState(f.account)).plans.find((p) => p.id === f.plan.id)
+          ?.status,
+      ).toBe("paused");
+      await expect(control(f, "resume")).rejects.toThrow("revoked");
+    });
+    it("supports group pause/resume and derives completion after all children settle", async () => {
+      const f = await fixture();
+      await submit(f);
+      f.members.forEach((m) => boundary.funded.add(m.strategyId));
+      await pool.query(
+        `UPDATE ${table("automation_vault_requests")} SET status='confirmed' WHERE account_id=$1`,
+        [f.account],
+      );
+      await processGraphVaultGroups(100);
+      await control(f, "pause");
+      await processGraphVaultGroups(100);
+      expect((await listGraphVaultGroups(f.account)).groups[0].status).toBe(
+        "paused",
+      );
+      await control(f, "resume");
+      expect(
+        (await listAutomations(f.account)).strategies.every(
+          (s) => s.runtime.status === "armed",
+        ),
+      ).toBe(true);
+      await pool.query(
+        `UPDATE ${table("automation_strategies")} SET runtime=jsonb_set(runtime,'{status}','"completed"') WHERE account_id=$1`,
+        [f.account],
+      );
+      await processGraphVaultGroups(100);
+      expect((await listGraphVaultGroups(f.account)).groups[0].status).toBe(
+        "completed",
+      );
+      expect(
+        (await readState(f.account)).plans.find((p) => p.id === f.plan.id)
+          ?.status,
+      ).toBe("completed");
+    });
+
+    it("freezes allocations from a fresh wallet snapshot and reuses the group after a repeated Activate", async () => {
+      const f = await fixture();
+      // Use a separate unfunded draft; the fixture graph already has a group.
+      const state = await command(f.account, {
+        type: "createFlowPlan",
+        flow: f.plan.flow,
+        executionMode: "wallet",
+      });
+      const plan = state.plans.at(-1)!;
+      await lockedState(f.account, async (state) => {
+        state.walletAddress = wallet;
+        state.portfolio = {
+          id: randomUUID(),
+          source: "wallet",
+          walletAddress: wallet,
+          snapshotAt: new Date().toISOString(),
+          balances: { "usd-coin": "100000000" },
+          reserved: {},
+          paperUsdcAtomic: "0",
+        };
+      });
+      const oldEnabled = process.env.AUTOMATION_ENABLED,
+        oldAddress = process.env.AUTOMATION_EXECUTOR_ADDRESS;
+      process.env.AUTOMATION_ENABLED = "true";
+      process.env.AUTOMATION_EXECUTOR_ADDRESS = wallet;
+      try {
+        boundary.walletUsdc = "9000000";
+        await expect(
+          graphVaultCommand(f.account, {
+            type: "prepare",
+            planId: plan.id,
+            revision: 0,
+            mode: "wallet",
+          }),
+        ).rejects.toThrow("balance");
+        expect((await listGraphVaultGroups(f.account)).groups).toHaveLength(1);
+        boundary.walletUsdc = "10000000";
+        const first = await graphVaultCommand(f.account, {
+          type: "prepare",
+          planId: plan.id,
+          revision: 0,
+          mode: "wallet",
+        });
+        const second = await graphVaultCommand(f.account, {
+          type: "prepare",
+          planId: plan.id,
+          revision: 0,
+          mode: "wallet",
+        });
+        expect(
+          "group" in first &&
+            "group" in second &&
+            first.group?.id === second.group?.id,
+        ).toBe(true);
+        expect((await listGraphVaultGroups(f.account)).groups).toHaveLength(2);
+        const saved = await readState(f.account);
+        expect(saved.portfolio?.reserved["usd-coin"]).toBe("10000000");
+        const prepared = saved.plans.find((p) => p.id === plan.id)!;
+        expect(prepared.status).toBe("draft");
+        expect(prepared.allocations[0].saleAtomic).toBe("10000000");
+        expect(
+          (await listAutomations(f.account)).strategies.filter(
+            (s) => s.sourcePlanId === plan.id,
+          ),
+        ).toHaveLength(1);
+        await expect(
+          command(f.account, {
+            type: "beginPlanEdit",
+            planId: plan.id,
+            expectedRevision: 0,
+          }),
+        ).rejects.toThrow("vault allocation");
+      } finally {
+        boundary.walletUsdc = "100000000";
+        if (oldEnabled === undefined) delete process.env.AUTOMATION_ENABLED;
+        else process.env.AUTOMATION_ENABLED = oldEnabled;
+        if (oldAddress === undefined)
+          delete process.env.AUTOMATION_EXECUTOR_ADDRESS;
+        else process.env.AUTOMATION_EXECUTOR_ADDRESS = oldAddress;
+      }
+    });
+    it("allows owner recovery requests for a linked child while blocking standalone funding", async () => {
+      const f = await fixture();
+      const signed = f.transactions[0];
+      await pool.query(
+        `UPDATE ${table("automation_vault_requests")} SET payload=jsonb_set(payload,'{summary,operation}','"revoke"') WHERE id=$1`,
+        [signed.requestId],
+      );
+      await expect(
+        transaction((db) =>
+          stageSignedVaultRequest(db, f.account, {
+            id: signed.strategyId,
+            requestId: signed.requestId,
+            signedTransaction: signed.signedTransaction,
+          }),
+        ),
+      ).resolves.toHaveProperty("id", signed.requestId);
+    });
+    it("refuses owner funding when the independent executor fee reserve is empty", async () => {
+      const oldEnabled = process.env.AUTOMATION_ENABLED,
+        oldAddress = process.env.AUTOMATION_EXECUTOR_ADDRESS;
+      process.env.AUTOMATION_ENABLED = "true";
+      process.env.AUTOMATION_EXECUTOR_ADDRESS = wallet;
+      try {
+        boundary.fees = 0;
+        await expect(requireGraphExecutorReady()).rejects.toThrow("0.01 SOL");
+        boundary.fees = 10000000;
+        await expect(requireGraphExecutorReady()).resolves.toBeUndefined();
+      } finally {
+        boundary.fees = 10000000;
+        if (oldEnabled === undefined) delete process.env.AUTOMATION_ENABLED;
+        else process.env.AUTOMATION_ENABLED = oldEnabled;
+        if (oldAddress === undefined)
+          delete process.env.AUTOMATION_EXECUTOR_ADDRESS;
+        else process.env.AUTOMATION_EXECUTOR_ADDRESS = oldAddress;
+      }
+    });
+  },
+);

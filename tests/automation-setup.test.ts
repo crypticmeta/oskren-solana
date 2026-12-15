@@ -135,6 +135,18 @@ describe("automation setup progression", () => {
     expect(text).toContain("Up to 3 cycles");
     expect(text).toContain("10 min between cycles");
   });
+  it("identifies graph-derived conditions without implying a simple price threshold", () => {
+    expect(
+      automationTriggerSummary(
+        {
+          type: "flow_action",
+          actionNodeId: "buy",
+          flow: { version: 1, nodes: [], edges: [] },
+        },
+        state,
+      ),
+    ).toContain("visual editor");
+  });
   it("accepts only valid numeric saved progress", () => {
     expect([undefined, null, "2", -1, 3, NaN].map(automationSetupStep)).toEqual(
       [0, 0, 0, 0, 0, 0],

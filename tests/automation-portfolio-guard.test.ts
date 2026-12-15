@@ -64,6 +64,7 @@ async function strategy(
   mode: "paper" | "wallet" = "paper",
   assetId = target,
   signalId?: string,
+  signalType: "price" | "flow_action" = "price",
 ) {
   const id = randomUUID();
   const definition = automationDefinitionSchema.parse({
@@ -79,12 +80,40 @@ async function strategy(
     ...(signalId
       ? {
           start: {
-            condition: {
-              type: "price",
-              assetId: signalId,
-              operator: "gte",
-              threshold: "1",
-            },
+            condition:
+              signalType === "flow_action"
+                ? {
+                    type: "flow_action",
+                    flow: {
+                      version: 1,
+                      nodes: [
+                        { id: "signal", type: "signal", assetId: signalId },
+                        {
+                          id: "condition",
+                          type: "condition",
+                          operator: "gte",
+                          threshold: "1",
+                        },
+                        {
+                          id: "buy",
+                          type: "buy",
+                          assetIds: [assetId],
+                          budgetUsdc: "10",
+                        },
+                      ],
+                      edges: [
+                        { id: "a", source: "signal", target: "condition" },
+                        { id: "b", source: "condition", target: "buy" },
+                      ],
+                    },
+                    actionNodeId: "buy",
+                  }
+                : {
+                    type: "price",
+                    assetId: signalId,
+                    operator: "gte",
+                    threshold: "1",
+                  },
           },
         }
       : {}),
@@ -239,55 +268,59 @@ describe.skipIf(!process.env.DATABASE_URL)(
       ).toBe(true);
       expect(fetch).not.toHaveBeenCalled();
     });
-    it("rehydrates dynamic strategy targets and signal assets after the saved asset list is reset", async () => {
-      const account = await owner();
-      const assets: Asset[] = Array.from({ length: 2 }, (_, index) => {
-        const mint = bs58.encode(nacl.sign.keyPair().publicKey);
-        return {
-          id: assetIdForMint(mint),
-          mint,
-          symbol: `DYN${index}`,
-          name: `Verified dynamic ${index}`,
-          decimals: 6,
-          canSell: true,
-          tokenProgram: TOKEN_PROGRAM,
-          tokenExtensions: [],
-          verifiedAt: new Date().toISOString(),
-        };
-      });
-      for (const asset of assets)
-        await pool.query(
-          `INSERT INTO ${table("token_assets")}(id,mint,asset) VALUES($1,$2,$3)`,
-          [asset.id, asset.mint, JSON.stringify(asset)],
+    it.each(["price", "flow_action"] as const)(
+      "rehydrates independent %s signal and target assets after the saved asset list is reset",
+      async (signalType) => {
+        const account = await owner();
+        const assets: Asset[] = Array.from({ length: 2 }, (_, index) => {
+          const mint = bs58.encode(nacl.sign.keyPair().publicKey);
+          return {
+            id: assetIdForMint(mint),
+            mint,
+            symbol: `DYN${index}`,
+            name: `Verified dynamic ${index}`,
+            decimals: 6,
+            canSell: true,
+            tokenProgram: TOKEN_PROGRAM,
+            tokenExtensions: [],
+            verifiedAt: new Date().toISOString(),
+          };
+        });
+        for (const asset of assets)
+          await pool.query(
+            `INSERT INTO ${table("token_assets")}(id,mint,asset) VALUES($1,$2,$3)`,
+            [asset.id, asset.mint, JSON.stringify(asset)],
+          );
+        await strategy(
+          account.id,
+          { status: "running" },
+          "wallet",
+          assets[0].id,
+          assets[1].id,
+          signalType,
         );
-      await strategy(
-        account.id,
-        { status: "running" },
-        "wallet",
-        assets[0].id,
-        assets[1].id,
-      );
-      const state = await readState(account.id);
-      state.assets = ASSETS.map((asset) => ({ ...asset }));
-      await pool.query(`UPDATE ${table("sessions")} SET state=$2 WHERE id=$1`, [
-        account.id,
-        JSON.stringify(state),
-      ]);
-      const restored = await readState(account.id);
-      expect(
-        restored.assets.filter((asset) =>
-          assets.some((expected) => expected.id === asset.id),
-        ),
-      ).toEqual(assets);
-      await command(account.id, { type: "reset" });
-      const afterReset = await readState(account.id);
-      expect(
-        assets.every((asset) =>
-          afterReset.assets.some((actual) => actual.id === asset.id),
-        ),
-      ).toBe(true);
-      expect(fetch).not.toHaveBeenCalled();
-    });
+        const state = await readState(account.id);
+        state.assets = ASSETS.map((asset) => ({ ...asset }));
+        await pool.query(
+          `UPDATE ${table("sessions")} SET state=$2 WHERE id=$1`,
+          [account.id, JSON.stringify(state)],
+        );
+        const restored = await readState(account.id);
+        expect(
+          restored.assets.filter((asset) =>
+            assets.some((expected) => expected.id === asset.id),
+          ),
+        ).toEqual(assets);
+        await command(account.id, { type: "reset" });
+        const afterReset = await readState(account.id);
+        expect(
+          assets.every((asset) =>
+            afterReset.assets.some((actual) => actual.id === asset.id),
+          ),
+        ).toBe(true);
+        expect(fetch).not.toHaveBeenCalled();
+      },
+    );
     it("rechecks Demo ownership before a delayed wallet refresh commits", async () => {
       const account = await owner();
       const state = await readState(account.id);

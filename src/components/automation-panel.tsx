@@ -98,6 +98,7 @@ export interface AutomationFormDraft {
   groups: Record<ConditionSlot, AutomationConditionGroupDraft>;
 }
 interface StrategyRecord {
+  sourcePlanId?: string;
   id: string;
   definition: AutomationDefinition;
   runtime: AutomationRuntime;
@@ -693,10 +694,12 @@ export function automationTriggerSummary(
     ({ gte: "at or above", lte: "at or below", gt: "above", lt: "below" })[
       value
     ];
-  if (predicate.type === "and" || predicate.type === "or")
+  if ("conditions" in predicate)
     return `(${predicate.conditions.map((item) => automationTriggerSummary(item, state)).join(predicate.type === "and" ? " and " : " or ")})`;
   if (predicate.type === "not")
     return `Not (${automationTriggerSummary(predicate.condition, state)})`;
+  if (predicate.type === "flow_action")
+    return "Conditions from the visual editor for this action";
   if (predicate.type === "price")
     return `${state.assets.find((asset) => asset.id === predicate.assetId)?.symbol || predicate.assetId} ${operator(predicate.operator)} ${exactPrice(predicate.threshold)}`;
   if (predicate.type === "schedule")
@@ -727,7 +730,8 @@ export function automationTriggerSummary(
   }
   if (predicate.type === "price_change")
     return `Price change over ${predicate.windowSeconds} seconds ${operator(predicate.operator)} ${exactPrice(predicate.threshold).replace("$", "")}%`;
-  return "Selected conditions";
+  const exhaustive: never = predicate;
+  return exhaustive;
 }
 export function automationStartSummary(
   definition: AutomationDefinition,
@@ -1486,6 +1490,17 @@ export function AutomationPanel({
       );
       return;
     }
+    if (saved.sourcePlanId) {
+      draftId.current = saved.id;
+      expectedRevision.current = saved.revision;
+      setEditing(saved);
+      setSelectedDraftId(saved.id);
+      setPermissionLocked(true);
+      setError(
+        "This allocation belongs to a visual plan. Use its parent plan to review or copy the configuration.",
+      );
+      return;
+    }
     try {
       draftId.current = saved.id;
       expectedRevision.current = saved.revision;
@@ -1545,7 +1560,10 @@ export function AutomationPanel({
       );
       return null;
     }
-    if (existing && existing.runtime.status !== "draft") {
+    if (
+      existing &&
+      (existing.sourcePlanId || existing.runtime.status !== "draft")
+    ) {
       setSaveStatus(
         "This automation is already activated. Create a new draft to change it.",
       );
@@ -1933,12 +1951,24 @@ export function AutomationPanel({
     }
   }
   const records = data?.strategies ?? [];
+  const standaloneRecords = records.filter((item) => !item.sourcePlanId);
+  const graphPlans = state.plans.filter(
+    (plan) => (plan.executionMode ?? "paper") === executionMode,
+  );
+  const hasGraphActivity =
+    graphPlans.length > 0 ||
+    state.runs.some((run) => (run.executionMode ?? "paper") === executionMode);
+  const graphVaults = Map.groupBy(
+    records.filter((item) => item.sourcePlanId),
+    (item) => item.sourcePlanId!,
+  );
   const savedEditorStrategy = records.find(
     (item) => item.id === draftId.current,
   );
   const editorLocked =
     !!savedEditorStrategy &&
-    (savedEditorStrategy.runtime.status !== "draft" ||
+    (!!savedEditorStrategy.sourcePlanId ||
+      savedEditorStrategy.runtime.status !== "draft" ||
       permissionLocked ||
       !!data?.vaultRequests?.some(
         (request) =>
@@ -2012,6 +2042,57 @@ export function AutomationPanel({
   ))
     if (!vaultRequests.has(request.strategy_id))
       vaultRequests.set(request.strategy_id, request);
+  function vaultRecoveryControls(strategy: StrategyRecord) {
+    return (
+      <>
+        <button
+          type="button"
+          className="secondary"
+          disabled={!!pending || !state.walletAddress}
+          onClick={() => void prepare(strategy, "revoke")}
+        >
+          Revoke vault permission
+        </button>
+        <button
+          type="button"
+          className="secondary"
+          disabled={!!pending || !state.walletAddress}
+          onClick={() => {
+            setWithdrawalAmount("");
+            setError("");
+            setWithdrawal({
+              strategy,
+              operation: "withdraw_usdc",
+            });
+          }}
+        >
+          Withdraw USDC
+        </button>
+        <button
+          type="button"
+          className="secondary"
+          disabled={!!pending || !state.walletAddress}
+          onClick={() => {
+            setWithdrawalAmount("");
+            setError("");
+            setWithdrawal({
+              strategy,
+              operation: "withdraw_token",
+            });
+          }}
+        >
+          Withdraw{" "}
+          {
+            automationVaultTransferDisplay(
+              strategy.definition,
+              "withdraw_token",
+              state,
+            ).symbol
+          }
+        </button>
+      </>
+    );
+  }
   const needsVaultReview =
     activationReview?.executionMode === "wallet" &&
     !data?.vaultRequests?.some(
@@ -2079,6 +2160,8 @@ export function AutomationPanel({
       {data?.vaultRequests
         ?.filter(
           (request) =>
+            !records.find((strategy) => strategy.id === request.strategy_id)
+              ?.sourcePlanId &&
             request.activation &&
             (view === "builder"
               ? request.strategy_id === draftId.current
@@ -2812,24 +2895,26 @@ export function AutomationPanel({
       )}
       {data && view === "plans" && (
         <div className="automation-strategies">
-          {!records.length && (
-            <div className="automation-empty">
-              <h3>No {executionMode === "wallet" ? "Live" : "Demo"} plans</h3>
-              <p>
-                Create a single trade or DCA to manage its schedule and limits
-                here.
-              </p>
-              {view === "plans" && (
-                <Link
-                  className="button secondary"
-                  href={`/rules?surface=actions&mode=${executionMode === "wallet" ? "live" : "demo"}`}
-                >
-                  Create automation
-                </Link>
-              )}
-            </div>
-          )}
-          {records.map((strategy) => (
+          {!standaloneRecords.length &&
+            !graphPlans.length &&
+            !graphVaults.size && (
+              <div className="automation-empty">
+                <h3>No {executionMode === "wallet" ? "Live" : "Demo"} plans</h3>
+                <p>
+                  Create a single trade or DCA to manage its schedule and limits
+                  here.
+                </p>
+                {view === "plans" && (
+                  <Link
+                    className="button secondary"
+                    href={`/rules?surface=actions&mode=${executionMode === "wallet" ? "live" : "demo"}`}
+                  >
+                    Create automation
+                  </Link>
+                )}
+              </div>
+            )}
+          {standaloneRecords.map((strategy) => (
             <article key={strategy.id} className="automation-strategy">
               <div className="automation-strategy-title">
                 <div>
@@ -3037,55 +3122,8 @@ export function AutomationPanel({
                       Exit acquired position
                     </button>
                   )}
-                  {strategy.executionMode === "wallet" && (
-                    <>
-                      <button
-                        type="button"
-                        className="secondary"
-                        disabled={!!pending || !state.walletAddress}
-                        onClick={() => void prepare(strategy, "revoke")}
-                      >
-                        Revoke vault permission
-                      </button>
-                      <button
-                        type="button"
-                        className="secondary"
-                        disabled={!!pending || !state.walletAddress}
-                        onClick={() => {
-                          setWithdrawalAmount("");
-                          setError("");
-                          setWithdrawal({
-                            strategy,
-                            operation: "withdraw_usdc",
-                          });
-                        }}
-                      >
-                        Withdraw USDC
-                      </button>
-                      <button
-                        type="button"
-                        className="secondary"
-                        disabled={!!pending || !state.walletAddress}
-                        onClick={() => {
-                          setWithdrawalAmount("");
-                          setError("");
-                          setWithdrawal({
-                            strategy,
-                            operation: "withdraw_token",
-                          });
-                        }}
-                      >
-                        Withdraw{" "}
-                        {
-                          automationVaultTransferDisplay(
-                            strategy.definition,
-                            "withdraw_token",
-                            state,
-                          ).symbol
-                        }
-                      </button>
-                    </>
-                  )}
+                  {strategy.executionMode === "wallet" &&
+                    vaultRecoveryControls(strategy)}
                 </div>
                 {strategy.executionMode === "wallet" &&
                   strategy.runtime.status === "draft" &&
@@ -3098,18 +3136,61 @@ export function AutomationPanel({
               </details>
             </article>
           ))}
+          {!!graphVaults.size && (
+            <details className="automation-plan-details">
+              <summary>
+                Vault funds <ChevronDown size={15} aria-hidden="true" />
+              </summary>
+              <p className="automation-hint">
+                Recover funds or revoke permission for each allocation. Pausing
+                or stopping a plan does not withdraw its funds.
+              </p>
+              {[...graphVaults].map(([planId, allocations]) => (
+                <section key={planId}>
+                  <h3>
+                    {graphPlans.find((plan) => plan.id === planId)?.name ||
+                      "Visual plan"}
+                  </h3>
+                  {allocations.map((strategy) => (
+                    <div key={strategy.id} className="automation-event">
+                      <strong>
+                        {actionSummary(strategy.definition, state)}
+                      </strong>
+                      <p className="automation-hint">
+                        Vault operation:{" "}
+                        {vaultRequests
+                          .get(strategy.id)
+                          ?.status.replaceAll("_", " ") ||
+                          "No recent operation"}
+                      </p>
+                      {strategy.runtime.blockedReason && (
+                        <p className="automation-hint">
+                          {strategy.runtime.blockedReason}
+                        </p>
+                      )}
+                      <div className="automation-record-actions">
+                        {vaultRecoveryControls(strategy)}
+                      </div>
+                    </div>
+                  ))}
+                </section>
+              ))}
+            </details>
+          )}
         </div>
       )}
       {data && view === "activity" && (
         <div className="automation-activity">
           {!data.events.length && !data.intents.length ? (
-            <div className="automation-empty">
-              <h3>No automation activity yet</h3>
-              <p>
-                Active strategies record lifecycle changes and each attempted
-                trade here.
-              </p>
-            </div>
+            hasGraphActivity ? null : (
+              <div className="automation-empty">
+                <h3>No automation activity yet</h3>
+                <p>
+                  Active strategies record lifecycle changes and each attempted
+                  trade here.
+                </p>
+              </div>
+            )
           ) : (
             <>
               <h3>Trade executions</h3>

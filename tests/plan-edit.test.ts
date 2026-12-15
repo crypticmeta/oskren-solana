@@ -50,6 +50,14 @@ describe("saved plan editing", () => {
     expect(canEditPlan(plan({ runId: "run" }), [])).toBe(false);
     expect(canEditPlan(plan(), [{ planId: "other" }])).toBe(true);
   });
+  it("keeps reviewed vault parents immutable before and after funding", () => {
+    expect(
+      canEditPlan(plan({ executionModel: "vault", status: "draft" }), []),
+    ).toBe(false);
+    expect(
+      canEditPlan(plan({ vaultGroupId: "group", status: "paused" }), []),
+    ).toBe(false);
+  });
   it("converts legacy values exactly and checks frozen basket versions", () => {
     const flow = planToEditableFlow(
       plan({

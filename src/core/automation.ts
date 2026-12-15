@@ -1,5 +1,6 @@
 import Decimal from "decimal.js";
 import { z } from "zod";
+import { evaluateFlow, flowGraphSchema, type FlowGraph } from "./flow";
 import { assetIdSchema } from "./validation";
 import { evaluateCondition, MAX_OBSERVATION_AGE_SECONDS } from "./engine";
 import type { Prices, PriceObservation } from "./types";
@@ -32,6 +33,7 @@ export type AutomationOperator = z.infer<typeof operatorSchema>;
 export type AutomationMetric =
   "volume24hUsd" | "liquidityUsd" | "marketCapUsd" | "strategyPnlPct";
 export type AutomationPredicate =
+  | { type: "flow_action"; flow: FlowGraph; actionNodeId: string }
   | {
       type: "price";
       assetId: string;
@@ -64,6 +66,22 @@ export type AutomationPredicate =
   | { type: "not"; condition: AutomationPredicate };
 
 const leafPredicateSchema = z.union([
+  z
+    .object({
+      type: z.literal("flow_action"),
+      flow: flowGraphSchema,
+      actionNodeId: z.string().min(1).max(120),
+    })
+    .strict()
+    .refine(
+      (value) =>
+        value.flow.nodes.some(
+          (node) =>
+            node.id === value.actionNodeId &&
+            (node.type === "buy" || node.type === "sell"),
+        ),
+      "Choose a valid graph action",
+    ),
   z
     .object({
       type: z.literal("price"),
@@ -154,7 +172,8 @@ export const automationPredicateSchema = predicateSchemaAtDepth(6).superRefine(
     let count = 0;
     while (pending.length) {
       const node = pending.pop()!;
-      if (++count > 100) {
+      count += node.type === "flow_action" ? node.flow.nodes.length : 1;
+      if (count > 100) {
         ctx.addIssue({
           code: "custom",
           message: "Use at most 100 condition nodes",
@@ -400,6 +419,16 @@ export function evaluateAutomationPredicate(
     (context.maxObservationAgeSeconds ?? MAX_OBSERVATION_AGE_SECONDS) <= 0
   )
     return "unknown";
+  if (predicate.type === "flow_action") {
+    return (
+      evaluateFlow(
+        predicate.flow,
+        context.prices,
+        context.nowMs,
+        context.maxObservationAgeSeconds,
+      ).actions[predicate.actionNodeId]?.outcome ?? "unknown"
+    );
+  }
   if (predicate.type === "and" || predicate.type === "or") {
     const outcomes = predicate.conditions.map((condition) =>
       evaluateAutomationPredicate(condition, context),
@@ -613,7 +642,13 @@ export function automationAssetIds(definition: AutomationDefinition): string[] {
     if (condition.type === "and" || condition.type === "or")
       pending.push(...condition.conditions);
     else if (condition.type === "not") pending.push(condition.condition);
-    else if ("assetId" in condition && condition.assetId)
+    else if (condition.type === "flow_action") {
+      for (const node of condition.flow.nodes) {
+        if (node.type === "signal") assets.add(node.assetId);
+        else if (node.type === "buy" || node.type === "sell")
+          node.assetIds.forEach((id) => assets.add(id));
+      }
+    } else if ("assetId" in condition && condition.assetId)
       assets.add(condition.assetId);
   }
   return [...assets];

@@ -33,6 +33,7 @@ import { contextFor, type StoredAutomation } from "./automation";
 import { decodeSwapTransaction, verifySignedSwap } from "./live-transaction";
 import {
   assertAutomationNetwork,
+  requireAutomationExecutorReady,
   createTokenAccount,
   executorKeypair,
   executorAddress,
@@ -545,77 +546,100 @@ const setupSchema = z.discriminatedUnion("type", [
     })
     .strict(),
 ]);
+export async function stageSignedVaultRequest(
+  db: PoolClient,
+  owner: string,
+  command: {
+    id: string;
+    mode?: "paper" | "wallet";
+    requestId?: string;
+    signedTransaction: string;
+    graphGroup?: boolean;
+  },
+) {
+  const selected = await db.query(
+    `SELECT execution_mode,runtime,revision,source_plan_id FROM ${table("automation_strategies")} WHERE id=$1 AND account_id=$2 FOR UPDATE`,
+    [command.id, owner],
+  );
+  if (command.mode && selected.rows[0]?.execution_mode !== command.mode)
+    throw new AppError(409, "This strategy belongs to a different mode.");
+  const row = await db.query(
+    `SELECT * FROM ${table("automation_vault_requests")} WHERE account_id=$1 AND strategy_id=$2 ${command.requestId ? "AND id=$3" : ""} ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
+    command.requestId
+      ? [owner, command.id, command.requestId]
+      : [owner, command.id],
+  );
+  if (!row.rowCount)
+    throw new AppError(
+      404,
+      "The vault approval request was not found. Prepare it again.",
+    );
+  const request = row.rows[0],
+    payload = request.payload;
+  if (
+    selected.rows[0]?.source_plan_id &&
+    !command.graphGroup &&
+    payload.summary?.operation === "initialize"
+  )
+    throw new AppError(
+      409,
+      "Submit graph funding through the complete graph batch.",
+    );
+  const signature = verifySignedSwap(
+    payload.transactionBase64,
+    command.signedTransaction,
+    payload.owner,
+    payload.messageHash,
+  );
+  if (request.status !== "ready") {
+    if (request.execution?.signature !== signature)
+      throw new AppError(409, "This approval has already been submitted.");
+    return {
+      id: request.id,
+      signature,
+      vaultAddress: payload.vaultAddress,
+    };
+  }
+  if (
+    payload.summary?.operation === "initialize" &&
+    (selected.rows[0]?.runtime.status !== "draft" ||
+      (request.activation &&
+        request.activation.revision !== selected.rows[0]?.revision))
+  )
+    throw new AppError(
+      409,
+      "The strategy changed before funding. Review its current state.",
+    );
+  if (request.activation?.status === "cancelled")
+    throw new AppError(
+      409,
+      "Activation was cancelled. This funding transaction will not be submitted.",
+    );
+  if (Date.now() > payload.expiresAt)
+    throw new AppError(
+      409,
+      "This approval transaction expired. Prepare a fresh approval.",
+    );
+  await db.query(
+    `UPDATE ${table("automation_vault_requests")} SET status='submitted',execution=$2,updated_at=now() WHERE id=$1`,
+    [
+      request.id,
+      JSON.stringify({
+        signature,
+        signedTransaction: command.signedTransaction,
+        lastValidBlockHeight: payload.lastValidBlockHeight,
+        sends: 0,
+      }),
+    ],
+  );
+  return { id: request.id, signature, vaultAddress: payload.vaultAddress };
+}
+
 export async function vaultCommand(owner: string, input: unknown) {
   const command = setupSchema.parse(input);
   if (command.type === "submit") {
     const submitted = await transaction(async (db) => {
-      const selected = await db.query(
-        `SELECT execution_mode,runtime,revision FROM ${table("automation_strategies")} WHERE id=$1 AND account_id=$2 FOR UPDATE`,
-        [command.id, owner],
-      );
-      if (command.mode && selected.rows[0]?.execution_mode !== command.mode)
-        throw new AppError(409, "This strategy belongs to a different mode.");
-      const row = await db.query(
-        `SELECT * FROM ${table("automation_vault_requests")} WHERE account_id=$1 AND strategy_id=$2 ${command.requestId ? "AND id=$3" : ""} ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
-        command.requestId
-          ? [owner, command.id, command.requestId]
-          : [owner, command.id],
-      );
-      if (!row.rowCount)
-        throw new AppError(
-          404,
-          "The vault approval request was not found. Prepare it again.",
-        );
-      const request = row.rows[0],
-        payload = request.payload;
-      const signature = verifySignedSwap(
-        payload.transactionBase64,
-        command.signedTransaction,
-        payload.owner,
-        payload.messageHash,
-      );
-      if (request.status !== "ready") {
-        if (request.execution?.signature !== signature)
-          throw new AppError(409, "This approval has already been submitted.");
-        return {
-          id: request.id,
-          signature,
-          vaultAddress: payload.vaultAddress,
-        };
-      }
-      if (
-        payload.summary?.operation === "initialize" &&
-        (selected.rows[0]?.runtime.status !== "draft" ||
-          (request.activation &&
-            request.activation.revision !== selected.rows[0]?.revision))
-      )
-        throw new AppError(
-          409,
-          "The strategy changed before funding. Review its current state.",
-        );
-      if (request.activation?.status === "cancelled")
-        throw new AppError(
-          409,
-          "Activation was cancelled. This funding transaction will not be submitted.",
-        );
-      if (Date.now() > payload.expiresAt)
-        throw new AppError(
-          409,
-          "This approval transaction expired. Prepare a fresh approval.",
-        );
-      await db.query(
-        `UPDATE ${table("automation_vault_requests")} SET status='submitted',execution=$2,updated_at=now() WHERE id=$1`,
-        [
-          request.id,
-          JSON.stringify({
-            signature,
-            signedTransaction: command.signedTransaction,
-            lastValidBlockHeight: payload.lastValidBlockHeight,
-            sends: 0,
-          }),
-        ],
-      );
-      return { id: request.id, signature, vaultAddress: payload.vaultAddress };
+      return stageSignedVaultRequest(db, owner, command);
     });
     await dispatchVaultRequests(1, submitted.id);
     return {
@@ -641,6 +665,11 @@ export async function vaultCommand(owner: string, input: unknown) {
     };
     if (command.mode && command.mode !== strategy.executionMode)
       throw new AppError(409, "This strategy belongs to a different mode.");
+    if (row.source_plan_id && command.activateAfterConfirmation)
+      throw new AppError(
+        409,
+        "Graph allocations activate together after all funding is confirmed.",
+      );
     if (
       command.activateAfterConfirmation &&
       (command.operation !== "initialize" ||
@@ -652,7 +681,9 @@ export async function vaultCommand(owner: string, input: unknown) {
       );
     if (strategy.executionMode !== "wallet")
       throw new AppError(409, "Demo strategies do not need a funded vault.");
-    await assertAutomationNetwork();
+    if (command.operation === "initialize")
+      await requireAutomationExecutorReady();
+    else await assertAutomationNetwork();
     const identity =
       command.operation === "initialize"
         ? await vaultIdentity(owner, strategy, db)
@@ -1373,6 +1404,7 @@ export async function processAutomationExecutions(limit = 2) {
     throw new Error("Invalid automation execution batch.");
   await dispatchVaultRequests(limit);
   await processPendingActivations(limit);
+  await (await import("./graph-vault")).processGraphVaultGroups(limit);
   for (let index = 0; index < limit; index++) {
     const claimed = await transaction(async (db) => {
       const rows = await db.query(

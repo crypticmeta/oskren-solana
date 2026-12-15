@@ -24,6 +24,8 @@ import {
   X,
 } from "lucide-react";
 import type { AppState, Plan } from "@/core/types";
+import type { GraphVaultGroup } from "@/core/graph-vault-types";
+import { graphVaultStatus } from "@/client/use-graph-vault";
 import { getAsset } from "@/core/registry";
 import { ruleLabel } from "@/core/rule-label";
 import { flowRuleLabel, type FlowGraph } from "@/core/flow";
@@ -177,6 +179,8 @@ export function Status({ value }: { value: string }) {
                 "triggered",
                 "submitted",
                 "queued",
+                "monitoring",
+                "confirming",
               ].includes(value)
             ? Radio
             : Circle;
@@ -192,10 +196,12 @@ export function FlowPlanActions({
   flow,
   state,
   plan,
+  vaultGroup,
 }: {
   flow: FlowGraph;
   state: AppState;
   plan?: Plan;
+  vaultGroup?: GraphVaultGroup;
 }) {
   return (
     <div className="plan-token-actions flow-plan-actions">
@@ -242,7 +248,26 @@ export function FlowPlanActions({
               </p>
               {plan && (
                 <div className="flow-action-state">
-                  {runId ? (
+                  {vaultGroup ? (
+                    <>
+                      {vaultGroup.members
+                        .filter((member) => member.actionNodeId === node.id)
+                        .map((member) => (
+                          <span key={member.strategyId}>
+                            {state.assets.find(
+                              (asset) => asset.id === member.assetId,
+                            )?.symbol || "Token"}
+                            {" · "}
+                            {member.runtime.status === "armed"
+                              ? "Monitoring"
+                              : member.runtime.status.replaceAll("_", " ")}
+                          </span>
+                        ))}
+                      <Link href="/activity" className="text-button">
+                        View activity <ArrowRight size={14} />
+                      </Link>
+                    </>
+                  ) : runId ? (
                     <>
                       <Status value={run?.status || "triggered"} />
                       <Link
@@ -285,6 +310,8 @@ export function PlansView({
   edit,
   embedded = false,
   executionMode = "paper",
+  vaultGroups = [],
+  controlVault,
 }: {
   state: AppState;
   command: (value: Command) => Promise<boolean>;
@@ -293,6 +320,11 @@ export function PlansView({
   edit: (plan: Plan) => void;
   embedded?: boolean;
   executionMode?: "paper" | "wallet";
+  vaultGroups?: GraphVaultGroup[];
+  controlVault?: (
+    group: GraphVaultGroup,
+    operation: "pause" | "resume" | "cancel",
+  ) => void;
 }) {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
@@ -311,7 +343,9 @@ export function PlansView({
           state.assets,
         );
     return (
-      (status === "all" || plan.status === status) &&
+      (status === "all" ||
+        (vaultGroups.find((group) => group.planId === plan.id)?.status ||
+          plan.status) === status) &&
       (plan.executionMode || "paper") === mode &&
       `${text} ${plan.name}`.toLowerCase().includes(query.trim().toLowerCase())
     );
@@ -345,6 +379,10 @@ export function PlansView({
           setStatus={setStatus}
           statuses={[
             "draft",
+            "awaiting_approval",
+            "confirming",
+            "monitoring",
+            "needs_attention",
             "active",
             "paused",
             "triggered",
@@ -389,6 +427,9 @@ export function PlansView({
                 (item) => item.id === plan.entryBasketId,
               );
               const both = plan.direction === "both";
+              const vault = plan.executionModel === "vault";
+              const group = vaultGroups.find((item) => item.planId === plan.id);
+              const groupCopy = group ? graphVaultStatus(group) : undefined;
               const actions = both
                 ? (["entry", "exit"] as const)
                 : ([plan.direction || "exit"] as const);
@@ -416,16 +457,29 @@ export function PlansView({
                             </h2>
                             <p className="plan-mode">
                               {plan.executionMode === "wallet"
-                                ? "Live · wallet approval"
+                                ? vault
+                                  ? "Live · automatic vault execution"
+                                  : plan.status === "draft" && plan.flow
+                                    ? "Live · approve funding to activate"
+                                    : "Live · wallet approval"
                                 : "Demo · simulated trades"}
                               <span className="plan-status-mobile">
-                                <Status value={plan.status} />
+                                <Status
+                                  value={
+                                    group?.status ||
+                                    (vault ? "loading" : plan.status)
+                                  }
+                                />
                               </span>
                             </p>
                           </div>
                         </div>
                         <span className="plan-status-desktop">
-                          <Status value={plan.status} />
+                          <Status
+                            value={
+                              group?.status || (vault ? "loading" : plan.status)
+                            }
+                          />
                         </span>
                       </div>
                       <span className="record-chevron">
@@ -441,6 +495,7 @@ export function PlansView({
                           flow={plan.flow}
                           state={state}
                           plan={plan}
+                          vaultGroup={group}
                         />
                       ) : (
                         <div className="plan-token-actions">
@@ -482,11 +537,13 @@ export function PlansView({
                       <div className="plan-evaluation">
                         <Clock size={16} />
                         <span>
-                          {plan.lastEvaluation
-                            ? `${plan.lastEvaluation.reason} · ${time(plan.lastEvaluation.evaluatedAt)}`
-                            : plan.status === "draft"
-                              ? "Activate to begin monitoring."
-                              : "Waiting for the first evaluation."}
+                          {vault
+                            ? groupCopy?.detail || "Loading vault status…"
+                            : plan.lastEvaluation
+                              ? `${plan.lastEvaluation.reason} · ${time(plan.lastEvaluation.evaluatedAt)}`
+                              : plan.status === "draft"
+                                ? "Activate to begin monitoring."
+                                : "Waiting for the first evaluation."}
                         </span>
                       </div>
                       {!!plan.allocations.length && (
@@ -551,53 +608,87 @@ export function PlansView({
                             Edit copy
                           </Link>
                         )}
-                        {plan.status === "draft" && (
-                          <button
-                            onClick={() => activate(plan)}
-                            disabled={busy}
-                          >
-                            <Play size={16} />
-                            {plan.executionMode === "wallet"
-                              ? "Activate live monitoring"
-                              : "Activate demo plan"}
-                          </button>
-                        )}
-                        {plan.status === "active" && (
+                        {plan.status === "draft" &&
+                          (!vault ||
+                            (group &&
+                              ["awaiting_approval", "needs_attention"].includes(
+                                group.status,
+                              ))) && (
+                            <button
+                              onClick={() => activate(plan)}
+                              disabled={busy}
+                            >
+                              <Play size={16} />
+                              {plan.executionMode === "wallet"
+                                ? group?.status === "awaiting_approval" ||
+                                  group?.status === "needs_attention"
+                                  ? "Review activation"
+                                  : "Activate"
+                                : "Activate demo plan"}
+                            </button>
+                          )}
+                        {(vault
+                          ? group?.status === "monitoring"
+                          : plan.status === "active") && (
                           <button
                             className="secondary"
                             disabled={busy}
                             onClick={() =>
-                              void command({ type: "pause", planId: plan.id })
+                              vault && group
+                                ? controlVault?.(group, "pause")
+                                : void command({
+                                    type: "pause",
+                                    planId: plan.id,
+                                  })
                             }
                           >
                             <Pause size={16} />
                             Pause
                           </button>
                         )}
-                        {plan.status === "paused" && (
+                        {(vault
+                          ? group &&
+                            ["paused", "needs_attention"].includes(
+                              group.status,
+                            ) &&
+                            !!plan.activatedAt
+                          : plan.status === "paused") && (
                           <button
                             disabled={busy}
                             onClick={() =>
-                              void command({ type: "resume", planId: plan.id })
+                              vault && group
+                                ? controlVault?.(group, "resume")
+                                : void command({
+                                    type: "resume",
+                                    planId: plan.id,
+                                  })
                             }
                           >
                             <Play size={16} />
                             Resume
                           </button>
                         )}
-                        {[
-                          "draft",
-                          "active",
-                          "paused",
-                          "triggered",
-                          "partial",
-                          "failed",
-                        ].includes(plan.status) && (
+                        {(vault
+                          ? group &&
+                            !["completed", "cancelled"].includes(group.status)
+                          : [
+                              "draft",
+                              "active",
+                              "paused",
+                              "triggered",
+                              "partial",
+                              "failed",
+                            ].includes(plan.status)) && (
                           <button
                             className="text-button danger-text"
                             disabled={busy}
                             onClick={() =>
-                              void command({ type: "cancel", planId: plan.id })
+                              vault && group
+                                ? controlVault?.(group, "cancel")
+                                : void command({
+                                    type: "cancel",
+                                    planId: plan.id,
+                                  })
                             }
                           >
                             <X size={16} />

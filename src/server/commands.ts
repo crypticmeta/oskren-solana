@@ -201,6 +201,11 @@ function flowPlanFields(state: AppState, flow: FlowGraph, planId: string) {
 }
 
 function requireUnstartedPlan(state: AppState, plan: Plan) {
+  if (plan.vaultGroupId)
+    throw new AppError(
+      409,
+      "This graph has a prepared vault allocation. Edit a copy instead.",
+    );
   if (
     plan.runId ||
     Object.keys(plan.actionRunIds || {}).length ||
@@ -601,6 +606,11 @@ export async function command(sessionId: string, input: unknown) {
     }
     const plan = state.plans.find((p) => p.id === cmd.planId);
     if (!plan) throw new AppError(404, "Plan not found.");
+    if (
+      plan.vaultGroupId &&
+      ["activate", "pause", "resume", "cancel"].includes(cmd.type)
+    )
+      throw new AppError(409, "Use the graph vault controls for this plan.");
     if (cmd.type === "beginPlanEdit" || cmd.type === "updateFlowPlan") {
       requireUnstartedPlan(state, plan);
       // A response may be lost after commit. Replaying that exact update must
@@ -674,6 +684,11 @@ export async function command(sessionId: string, input: unknown) {
       return;
     }
     if (cmd.type === "activate") {
+      if (plan.flow && plan.executionMode === "wallet")
+        throw new AppError(
+          409,
+          "Use the graph vault activation review to fund and start this Live graph.",
+        );
       if (plan.status !== "draft")
         throw new AppError(409, "Only a draft plan can be activated.");
       if (cmd.expectedRevision !== undefined)

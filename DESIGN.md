@@ -63,7 +63,7 @@ Purposeful landing entrance/branch emphasis; app hover, selection and disclosure
 
 ## Product truth
 
-Demo uses live market observations with simulated execution in the actual product. Development screenshot fixtures are visibly labeled, never inserted as public fallback. Live is experimental and a funded end-to-end wallet swap remains unverified. Legacy graph trades require individual approval; persistent Actions strategies use explicitly authorised vault permissions when configured. Missing/stale data blocks affected evaluation. Signal assets and traded tokens are independent, and Buy uses an explicit USDC allocation.
+Demo uses live market observations with simulated execution in the actual product. Development screenshot fixtures are visibly labeled, never inserted as public fallback. Live is experimental and a funded end-to-end wallet swap remains unverified. The local implementation adds explicit vault funding to new Live visual graphs; deployment of this bridge is pending. Historical wallet-approved graph trades retain individual approval without automatic conversion. Missing/stale data blocks affected evaluation. Signal assets and traded tokens are independent, and Buy uses an explicit USDC allocation.
 
 ## Persistent Actions extension
 
@@ -97,7 +97,15 @@ Use three steps: **Trade** (single Buy, single Sell or optional DCA; token and e
 
 Show numbered progress because sequence is meaningful. Back and completed-step navigation preserve fields and autosave. Validate the current step rather than allowing hidden required inputs to block it; route errors to the relevant visible field. Store setup progress with account/mode-scoped device recovery, without losing stable draft identity, replay-safe saving or conflict protection. Changing steps never activates, requests a signature or transfers funds. Final activation reviews the latest acknowledged definition and preserves explicit vault authorization and activation boundaries.
 
-Keep saved-strategy management in Plans, with only a quiet link from the builder. Avoid repeating the full record/actions list and empty-state instructions below the setup. Review offers direct Edit links for Trade and Trigger. Use a short, interruptible directional transition and reduced-motion final states; move keyboard focus to the current step heading without a large pointer-focus outline. Check 320/390/768/1440 widths in both themes, keyboard/Enter behavior, invalid DCA/condition recovery, refresh/back recovery, and Demo activation. Production funding and signing stay paused during this UI work.
+Keep saved-strategy management in Plans, with only a quiet link from the builder. Avoid repeating the full record/actions list and empty-state instructions below the setup. Review offers direct Edit links for Trade and Trigger. Use a short, interruptible directional transition and reduced-motion final states; move keyboard focus to the current step heading without a large pointer-focus outline. Check 320/390/768/1440 widths in both themes, keyboard/Enter behavior, invalid DCA/condition recovery, refresh/back recovery, and Demo activation. Report funding and signing evidence separately from UI verification.
+
+## Live visual graph activation
+
+The primary action remains **Activate**. For a new Live graph, review the exact action allocations, aggregate funding amounts, vault count, funding transaction count, permission lifetime and SOL fees before requesting wallet approval. Several targets may require several vaults and transactions in one approval batch. The owner approves the initial allocation; later matching actions need no per-trade wallet prompt. Preserve the graph's exact conditions and independent action semantics; never imply an atomic bundle or that a Sell will fund a Buy.
+
+Show **Waiting for wallet approval**, **Confirming funding**, **Monitoring**, **Paused**, **Needs attention**, **Completed** and **Stopped** truthfully. Monitoring requires confirmed transactions and policy/current-balance checks for every member. An unsigned review never starts monitoring. After submission, explain that the worker continues if the page closes. A missing operator fee reserve blocks preparation before customer funds move and identifies the operator action needed.
+
+Keep recovery in the existing plan details: reuse an unresolved signed submission, prepare only remaining failed allocations, and expose owner withdrawal/revocation independently. Cancellation stops future activation or actions; already submitted transactions still reconcile. Preserve historical graph approval controls where they still apply. The bridge is implemented locally; deployment and a real funded swap remain unverified. Avoid guarantees about market opportunities, timing or fills.
 
 Focused UI/UX Pro Max guidance verified for this surface: visible multi-step progress, actionable error recovery and predictable Back behavior. The existing native fields, segmented choices and modal are retained; inspected shadcn form/accordion primitives and Magic UI search did not justify new dependencies for this scope.
 

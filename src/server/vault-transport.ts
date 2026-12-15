@@ -194,3 +194,21 @@ export function transferChecked(
     data,
   };
 }
+
+/** Read-only public delegate fee readiness; owner deposits never fund the executor. */
+export async function requireAutomationExecutorReady() {
+  if (process.env.AUTOMATION_ENABLED !== "true")
+    throw new AppError(503, "Live automation is disabled by the operator.");
+  await assertAutomationNetwork();
+  const delegate = await executorAddress();
+  const balance = await solanaRpc("getBalance", [
+    delegate,
+    { commitment: "confirmed" },
+  ]);
+  const minimum = 10000000; // 0.01 SOL operating reserve, independent of owner funding.
+  if (!Number.isSafeInteger(balance?.value) || balance.value < minimum)
+    throw new AppError(
+      503,
+      "The service executor needs at least 0.01 SOL for trade fees. Ask the operator to restore its fee reserve before funding this strategy.",
+    );
+}

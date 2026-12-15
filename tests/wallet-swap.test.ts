@@ -14,7 +14,10 @@ const registry = vi.hoisted(() => ({ wallets: [] as Wallet[] }));
 vi.mock("@wallet-standard/app", () => ({
   getWallets: () => ({ get: () => registry.wallets }),
 }));
-import { signSwapTransaction } from "../src/client/wallet";
+import {
+  signSwapTransaction,
+  signSwapTransactions,
+} from "../src/client/wallet";
 
 function fixture() {
   const keys = nacl.sign.keyPair();
@@ -185,5 +188,55 @@ describe("Wallet Standard swap approval", () => {
     await expect(
       signSwapTransaction(wallet, transaction, owner),
     ).rejects.toThrow("account changed");
+  });
+});
+
+describe("Graph funding batch approval", () => {
+  it("requests the complete batch in one wallet call", async () => {
+    const { wallet, owner, transaction, sign } = fixture();
+    const original = sign.getMockImplementation()!;
+    sign.mockImplementationOnce(async (...inputs: any[]) => {
+      const results = [];
+      for (const input of inputs) results.push(...(await original(input)));
+      return results;
+    });
+    const results = await signSwapTransactions(
+      wallet,
+      [transaction, transaction],
+      owner,
+    );
+    expect(results).toHaveLength(2);
+    expect(sign).toHaveBeenCalledTimes(1);
+    expect(sign.mock.calls[0]).toHaveLength(2);
+  });
+  it("rejects partial batch approval", async () => {
+    const { wallet, owner, transaction } = fixture();
+    await expect(
+      signSwapTransactions(wallet, [transaction, transaction], owner),
+    ).rejects.toThrow("every funding transaction");
+  });
+  it("validates every transaction before wallet approval", async () => {
+    const { wallet, owner, transaction, sign } = fixture();
+    await expect(
+      signSwapTransactions(wallet, [transaction, "!invalid!"], owner),
+    ).rejects.toThrow("invalid");
+    expect(sign).not.toHaveBeenCalled();
+  });
+  it("rejects a changed second signed transaction", async () => {
+    const { wallet, owner, transaction, sign } = fixture();
+    const original = sign.getMockImplementation()!;
+    const other = fixture();
+    registry.wallets = [wallet];
+    sign.mockImplementationOnce(async (input) => [
+      ...(await original(input)),
+      {
+        signedTransaction: Uint8Array.from(
+          Buffer.from(other.transaction, "base64"),
+        ),
+      },
+    ]);
+    await expect(
+      signSwapTransactions(wallet, [transaction, transaction], owner),
+    ).rejects.toThrow("changed the swap transaction");
   });
 });

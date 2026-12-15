@@ -45,7 +45,7 @@ export async function evaluateSession(
       } else if (liveError) state.market.error = liveError;
     }
     for (const plan of state.plans) {
-      if (plan.status !== "active") continue;
+      if (plan.status !== "active" || plan.executionModel === "vault") continue;
       if (plan.flow) {
         try {
           const flow = checkedFlow(plan.flow);

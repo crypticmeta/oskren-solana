@@ -6,7 +6,7 @@ Build a flow that watches a market signal, checks your conditions, and buys or s
 
 [Open the app](https://app.oskren.space) · [Website](https://oskren.space) · [Source](https://github.com/crypticmeta/oskren-solana) · [Build updates](https://x.com/oskrendotspace)
 
-> **Current status:** The app, persistent worker and Solana mainnet vault program are deployed. Demo uses real CoinGecko observations and simulated trades; an unattended Demo buy-once execution has been verified. **Live access is restricted to a private owner pilot; no funded Jupiter swap has been verified.** The funded test is paused for UI review. Start with Demo. [Deployment and verification record](docs/production-release-2026-12-15.md).
+> **Implementation status:** The new Live visual-graph vault bridge is implemented locally; its deployment is pending. It lets an owner approve the initial allocation, then close the app while the worker monitors and executes matching actions. **No funded Jupiter swap has been verified.** Earlier app, worker, mainnet program and unattended Demo evidence is recorded in the [deployment and verification record](docs/production-release-2026-12-15.md); that record does not verify this local change. Start with Demo.
 
 The visual editor is the default rule-building surface. It connects independent signals, conditions and Buy/Sell actions. The optional Automations editor walks through **Trade → Trigger → Review** for persistent single trades or DCA. Lifecycle controls and execution overrides are optional. Live vault strategies require an explicitly authorised allocation; connecting a wallet grants no spending permission. Read [unattended automation](docs/unattended-automation.md) for operation and recovery.
 
@@ -27,10 +27,10 @@ The visual editor is the default rule-building surface. It connects independent 
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | Visual editor · Demo | The worker evaluates connected conditions and records simulated one-shot Buy/Sell outcomes.                                                     | Demo save, activation, results and persistence have been exercised.                          |
 | Automations · Demo   | The worker runs single trades or optional DCA with lifecycle conditions and a lifetime budget.                                                  | An unattended buy-once strategy completed exactly one simulated execution without a browser. |
-| Visual editor · Live | A matching condition creates an action awaiting individual wallet approval before a Jupiter swap can be submitted.                              | Provider/RPC fixtures; funded wallet approval and settlement remain unverified.              |
+| Visual editor · Live | New graphs use an owner-approved vault funding batch; the worker starts after every allocation confirms, then executes matching actions without per-trade approval. | Local implementation; bridge deployment and funded settlement remain unverified. |
 | Automations · Live   | The owner signs an immutable vault policy and funds its allocation; a separate worker delegate requests bounded swaps without per-swap prompts. | Mainnet deployment checked; private pilot configured, funded execution still unverified.     |
 
-All paths use CoinGecko observations. Missing or stale data blocks affected evaluations. The worker never receives the owner's wallet key. Existing plans retain their execution mode and approval requirements; switching editors does not convert a graph plan into a vault strategy.
+All paths use CoinGecko observations. Missing or stale data blocks affected evaluations. The worker never receives the owner's wallet key. Historical wallet-approved graph plans retain their execution mode, approval requirements and history; switching editors does not convert them into vault strategies.
 
 ## Try the Demo
 
@@ -51,6 +51,10 @@ Both editors use the same searchable token modal. **Buy** searches by name, symb
 
 For a Live automation, **Activate** opens one allocation and fee review. Approving its wallet transaction creates and funds the strategy vault. The server waits for confirmation, checks the current allocation and policy allowance, then starts monitoring automatically. There is no second Activate step. The activation request survives browser closure after submission; an unsigned review or unconfirmed transaction is never shown as monitoring. Cancelling activation stops the continuation, while already submitted funding still reconciles and remains recoverable.
 
+The local Live visual-graph implementation uses the same worker and vault execution path. **Activate** freezes each Buy/Sell allocation and opens a funding review. Multiple action targets may require several isolated vaults and funding transactions in one wallet approval batch. The server durably stages the complete signed batch before broadcast and starts monitoring only after every member's funding and policy checks pass. Graph conditions retain their exact Boolean and stale-data behaviour. Actions execute independently, not as an atomic bundle; funds for each action must exist at activation.
+
+Graph activation first checks the operator executor's separate fee reserve (at least 0.01 SOL). Owners still need SOL for funding transaction fees and account rent. Partial or uncertain funding stays recoverable: retry reconciles submitted signatures and prepares only remaining allocations, without requesting a duplicate deposit. Stop, withdrawal and revocation remain explicit controls. No open browser or per-trade approval is needed after successful activation, but observed triggers, routing and fills are not guaranteed. Deployment of this bridge and a real funded test are pending.
+
 Plans, Activity and the automation overview follow the selected **Demo** or **Live** mode. Strategies retain their immutable execution mode; database queries scope their records and related history to that mode. Each compact plan row exposes its next action, with settings and fund management inside Details.
 
 The canonical wrapped-SOL mint is labelled **SOL / Solana** in trade controls. Identity and balances remain exact: native SOL for fees is separate from wrapped trading balances. The current funding and withdrawal transactions use wrapped-token accounts; the display alias does not automatically wrap or unwrap native SOL.
@@ -65,7 +69,7 @@ The visual editor keeps unfinished changes on the device and automatically syncs
 
 Open **Plans** and choose **Edit** to return to a draft. Edits keep that plan's Demo or Live mode. **Back to Plans** leaves the editor; it does not undo changes already saved automatically.
 
-An active or paused graph plan can be edited only before an action starts. **Stop monitoring and edit** releases reservations and returns it to a draft. Editing does not restart monitoring; review and activate again when ready.
+An active or paused historical graph plan can be edited only before an action starts. **Stop monitoring and edit** releases reservations and returns it to a draft. Editing does not restart monitoring; review and activate again when ready. Once a new Live graph has prepared vault allocations, its definition is fixed; use **Edit copy** to change the rule while preserving funding records and recovery controls.
 
 Plans with execution history offer **Edit copy**, preserving the original plan and results. If another tab changes or starts a plan, editing cannot overwrite its newer state. Local changes remain in the browser; **Load latest** asks before replacing them with the saved version.
 
@@ -157,8 +161,8 @@ Market data is provided by [CoinGecko API](https://www.coingecko.com/en/api). Pr
 
 - **Wallet Standard** discovers compatible wallets. An address-bound signed challenge authenticates ownership before balance import.
 - **Mainnet RPC** reads native SOL and classic SPL/Token-2022 balances, verifies mint identity, decimals and token-program information, and supplies transaction evidence for the Live implementation.
-- **Trading pairs** use mainnet USDC: Buy spends USDC; Sell receives USDC. Native SOL is retained for network fees. Wrapped SOL has its own mint and is labeled WSOL.
-- **Wallet-approved graph execution** integrates Jupiter Swap V2 order/execute with per-swap signing, quote expiry, reservations, transaction-message binding and reconciliation.
+- **Trading pairs** use mainnet USDC: Buy spends USDC; Sell receives USDC. Native SOL is retained for network fees. The canonical wrapped SOL mint is displayed as SOL while keeping native fee funds separate.
+- **Historical wallet-approved graph execution** integrates Jupiter Swap V2 order/execute with per-swap signing, quote expiry, reservations, transaction-message binding and reconciliation. New Live graphs use the locally implemented group funding barrier and delegated vault path; historical records are not automatically converted.
 - **The deployed strategy vault** gives a separate worker delegate bounded authority over a per-strategy allocation. The program is [`TY7pSVTYBxEQVL4PzYB6eNbUzGF9QWg4F7jbEPAbUEk`](https://explorer.solana.com/address/TY7pSVTYBxEQVL4PzYB6eNbUzGF9QWg4F7jbEPAbUEk). [Finalized deployment evidence](docs/strategy-vault-mainnet-deployment-2026-12-15.md) records the bytecode, upgrade authority and costs. Funded Jupiter execution remains unverified; public Live automation is disabled.
 
 Oskren never requests the owner's seed phrase or wallet private key. Connecting a wallet grants no spending permission. Legacy graph swaps retain individual approval; new vault strategies require explicit owner authorisation of the allocated funds and policy. Only the worker receives the operator's separate delegated key. See the [vault trust boundaries and deployment requirements](docs/unattended-automation.md).

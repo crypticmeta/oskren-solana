@@ -56,7 +56,7 @@ const structuredData = {
       url: "https://oskren.space/",
       inLanguage: "en",
       description:
-        "Visual entry and exit rules for Solana tokens, with live market data and wallet-approved swaps.",
+        "Visual entry and exit rules for Solana tokens, with live market data and owner-authorised automatic execution.",
       sameAs: ["https://x.com/oskrendotspace"],
       about: { "@id": "https://oskren.space/#application" },
     },

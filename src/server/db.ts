@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { Pool, type PoolClient } from "pg";
 import { migrateAutomation } from "./automation-schema";
+import { migrateGraphVault } from "./graph-vault-schema";
 import { migrateVaultExecution } from "./vault-schema";
 
 const schema = process.env.DB_SCHEMA || "exit_engine";
@@ -16,6 +17,7 @@ export const table = (
     | "worker_status"
     | "live_quotes"
     | "token_assets"
+    | "graph_vault_groups"
     | "automation_strategies"
     | "automation_intents"
     | "automation_events"
@@ -127,6 +129,7 @@ export async function migrate() {
     )`);
     await migrateAutomation(db);
     await migrateVaultExecution(db);
+    await migrateGraphVault(db);
     await db.query("COMMIT");
   } catch (error) {
     await db.query("ROLLBACK");

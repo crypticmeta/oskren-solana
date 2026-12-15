@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { PoolClient } from "pg";
 import {
   automationDefinitionSchema,
+  automationAssetIds,
   automationMetricKey,
   armAutomation,
   controlAutomation,
@@ -41,6 +42,7 @@ export interface StoredAutomation {
   executionMode: "paper" | "wallet";
   revision: number;
   createdAt: string;
+  sourcePlanId?: string;
 }
 const idSchema = z.string().uuid();
 const Money = Decimal.clone({ precision: 100, rounding: Decimal.ROUND_DOWN });
@@ -80,23 +82,11 @@ function asAutomation(row: Record<string, unknown>): StoredAutomation {
     executionMode: (row.execution_mode ?? "paper") as "paper" | "wallet",
     revision: Number(row.revision),
     createdAt: String(row.created_at),
+    sourcePlanId: row.source_plan_id ? String(row.source_plan_id) : undefined,
   };
 }
-export function automationAssetIds(definition: AutomationDefinition): string[] {
-  const ids = new Set([definition.action.assetId, "usd-coin"]);
-  function visit(predicate: AutomationPredicate) {
-    if ("assetId" in predicate && predicate.assetId) ids.add(predicate.assetId);
-    if (predicate.type === "and" || predicate.type === "or")
-      predicate.conditions.forEach(visit);
-    if (predicate.type === "not") visit(predicate.condition);
-  }
-  for (const key of ["start", "pause", "resume", "stop", "exit"] as const) {
-    const trigger = definition[key];
-    if (trigger) visit(trigger.condition);
-  }
-  if (definition.runWhile) visit(definition.runWhile);
-  return [...ids];
-}
+export { automationAssetIds } from "../core/automation";
+
 async function log(
   db: PoolClient,
   owner: string,
@@ -204,6 +194,11 @@ export async function automationCommand(owner: string, input: unknown) {
     );
     if (!selected.rowCount) throw new AppError(404, "Strategy not found.");
     const strategy = asAutomation(selected.rows[0]);
+    if (strategy.sourcePlanId)
+      throw new AppError(
+        409,
+        "Use the parent graph controls for this allocation. Vault withdrawal and revocation remain available.",
+      );
     if (command.mode && command.mode !== strategy.executionMode)
       throw new AppError(409, "This strategy belongs to a different mode.");
     const replayedUpdate =

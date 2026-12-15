@@ -18,6 +18,7 @@ import {
 import { canEditPlan, planEditHref, planRevision } from "@/client/plan-edit";
 import type { AppState, Plan } from "@/core/types";
 import { useWorkspace, jsonRequest } from "@/client/use-workspace";
+import { useGraphVault } from "@/client/use-graph-vault";
 import {
   connectAndSign,
   connectWallet,
@@ -50,6 +51,7 @@ import { PortfolioWelcome } from "./portfolio-welcome";
 import { RuleWorkspace } from "./rule-workspace";
 import { AutomationPanel } from "./automation-panel";
 import { AutomationOverview } from "./automation-overview";
+import { GraphVaultProgress, GraphVaultReview } from "./graph-vault-review";
 import Decimal from "decimal.js";
 import { flowRuleLabel } from "@/core/flow";
 import { ActivityView, PlansView, FlowPlanActions } from "./plan-views";
@@ -119,6 +121,21 @@ export function Workspace({ view }: { view: View }) {
     ready: false,
   });
   const executionMode = modeSelection.mode;
+  const graphVault = useGraphVault({
+    accountId: state?.ownerId || "",
+    walletAddress: state?.walletAddress,
+    executionMode,
+    onUpdated: async () => {
+      await refresh();
+    },
+  });
+  function activatePlan(plan: Plan) {
+    if (plan.executionMode === "wallet" && plan.flow) {
+      void graphVault.prepare(plan);
+      return;
+    }
+    setActivation(plan);
+  }
   const modeReady =
     !!state && modeSelection.ownerId === state.ownerId && modeSelection.ready;
   const [modal, setModal] = useState<"basket" | "wallet" | null>(null);
@@ -838,6 +855,7 @@ export function Workspace({ view }: { view: View }) {
                 <AutomationOverview
                   accountId={state.ownerId}
                   executionMode={executionMode}
+                  state={state}
                 />
               )}
               {view === "portfolio" && !walletConnected && (
@@ -865,11 +883,11 @@ export function Workspace({ view }: { view: View }) {
                   <RuleWorkspace
                     state={state}
                     command={command}
-                    busy={busy}
+                    busy={busy || graphVault.pending}
                     executionMode={executionMode}
                     newBasket={() => openModal("basket")}
                     refresh={refresh}
-                    activate={setActivation}
+                    activate={activatePlan}
                   />
                 </Suspense>
               )}
@@ -889,8 +907,12 @@ export function Workspace({ view }: { view: View }) {
                       state={state}
                       executionMode={executionMode}
                       command={command}
-                      busy={busy}
-                      activate={setActivation}
+                      busy={busy || graphVault.pending}
+                      activate={activatePlan}
+                      vaultGroups={graphVault.groups}
+                      controlVault={(group, operation) =>
+                        void graphVault.control(group, operation)
+                      }
                       edit={(plan) => {
                         if (!canEditPlan(plan, state.runs)) {
                           router.push(planEditHref("copy", plan.id));
@@ -927,6 +949,9 @@ export function Workspace({ view }: { view: View }) {
                     />
                   )}
                 </>
+              )}
+              {(view === "rules" || view === "plans") && (
+                <GraphVaultProgress controller={graphVault} />
               )}
               <footer className="workspace-footer">
                 <div>
@@ -1153,6 +1178,9 @@ export function Workspace({ view }: { view: View }) {
             </button>
           </div>
         </Modal>
+      )}
+      {state && (
+        <GraphVaultReview controller={graphVault} assets={state.assets} />
       )}
       {activation && state && (
         <Modal

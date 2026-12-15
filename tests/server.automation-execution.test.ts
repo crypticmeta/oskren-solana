@@ -64,6 +64,7 @@ let policyData = Buffer.alloc(306);
 let nonce = 0n;
 let vaultPresent = false;
 let vaultBalance = "100000000000";
+let executorFeeBalance = 10000000;
 let balanceObserver: (() => void) | null = null;
 let vaultDustPresent = false;
 let wrongNetwork = false;
@@ -268,6 +269,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       nonce = 0n;
       vaultPresent = false;
       vaultBalance = "100000000000";
+      executorFeeBalance = 10000000;
       balanceObserver = null;
       process.env.AUTOMATION_ENABLED = "true";
       vaultDustPresent = false;
@@ -318,6 +320,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
           const body = JSON.parse(String(init?.body));
           let result: unknown;
           switch (body.method) {
+            case "getBalance":
+              result = { value: executorFeeBalance };
+              break;
             case "getGenesisHash":
               result = wrongNetwork ? "wrong-network" : MAINNET_GENESIS;
               break;
@@ -497,6 +502,52 @@ describe.skipIf(!process.env.DATABASE_URL)(
         ),
       ).toBe(true);
       expect(broadcasts).toBe(1);
+    });
+
+    it("checks the executor fee reserve before owner funding and preserves recovery with an empty reserve", async () => {
+      const { account, strategy } = await create();
+      executorFeeBalance = 0;
+      await expect(
+        vaultCommand(account, {
+          type: "prepare",
+          id: strategy.id,
+          operation: "initialize",
+        }),
+      ).rejects.toThrow("0.01 SOL");
+      expect(
+        (
+          await pool.query(
+            `SELECT id FROM ${table("automation_vault_requests")} WHERE strategy_id=$1`,
+            [strategy.id],
+          )
+        ).rows,
+      ).toHaveLength(0);
+      executorFeeBalance = 10000000;
+      await expect(
+        vaultCommand(account, {
+          type: "prepare",
+          id: strategy.id,
+          operation: "initialize",
+        }),
+      ).resolves.toHaveProperty("transactionBase64");
+      await authorise(account, strategy);
+      executorFeeBalance = 0;
+      process.env.AUTOMATION_ENABLED = "false";
+      await expect(
+        vaultCommand(account, {
+          type: "prepare",
+          id: strategy.id,
+          operation: "revoke",
+        }),
+      ).resolves.toHaveProperty("transactionBase64");
+      await expect(
+        vaultCommand(account, {
+          type: "prepare",
+          id: strategy.id,
+          operation: "withdraw_usdc",
+          amountAtomic: "1",
+        }),
+      ).resolves.toHaveProperty("transactionBase64");
     });
 
     it.each(["fee", "simulation"] as const)(
@@ -774,6 +825,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         (await listAutomations(account)).strategies[0].runtime.status,
       ).toBe("draft");
       vaultBalance = "100000000000";
+      executorFeeBalance = 10000000;
       const sentBefore = deliveries.length;
       await processAutomationExecutions(1);
       expect(

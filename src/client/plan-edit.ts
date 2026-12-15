@@ -24,6 +24,8 @@ export function canEditPlan(
   runs: readonly Pick<ExitRun, "planId">[],
 ): boolean {
   return (
+    plan.executionModel !== "vault" &&
+    !plan.vaultGroupId &&
     ["draft", "active", "paused"].includes(plan.status) &&
     !planHasStarted(plan, runs)
   );

@@ -1137,7 +1137,7 @@ function RuleBuilderEditor({
       <p className="builder-data-context">
         {shared ? "Shared draft · Not activated · " : ""}
         {editorMode === "wallet"
-          ? "Live · Wallet approval for each swap"
+          ? "Live · Approve funding once, trade automatically"
           : state.portfolio?.source === "replay"
             ? "Sample holdings · Simulated trades"
             : "Wallet snapshot · Simulated trades"}

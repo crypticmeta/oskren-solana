@@ -39,17 +39,17 @@ const workflow = [
       "Connect signals and conditions to Buy and Sell actions. Combine conditions with AND, OR or NOT.",
   },
   {
-    title: "Review each swap",
+    title: "Activate and step away",
     icon: Network,
     answer:
-      "Each action follows its connected conditions. When it triggers, review a fresh quote and approve each swap. A trigger does not guarantee a fill.",
+      "In Live, approve your plan’s funding once. Oskren monitors its conditions and executes matching trades automatically. A trigger does not guarantee a fill.",
   },
 ];
 const questions = [
   {
     question: "Can a Live rule trade without me?",
     answer:
-      "Visual rules require approval for each real swap. The optional Actions editor supports bounded vault permissions for unattended single trades or DCA. Live automation is currently disabled pending a funded test.",
+      "Yes, after you approve its vault allocation. The visual and form editors use the same unattended execution engine. Live is currently a private pilot; a funded swap remains unverified. Existing wallet-approval plans retain their original approval flow.",
   },
   {
     question: "What does Live beta mean?",
