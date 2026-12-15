@@ -63,7 +63,7 @@ Purposeful landing entrance/branch emphasis; app hover, selection and disclosure
 
 ## Product truth
 
-Demo uses live market observations with simulated execution in the actual product. Development screenshot fixtures are visibly labeled, never inserted as public fallback. Live is experimental and a funded end-to-end wallet swap remains unverified. The local implementation adds explicit vault funding to new Live visual graphs; deployment of this bridge is pending. Historical wallet-approved graph trades retain individual approval without automatic conversion. Missing/stale data blocks affected evaluation. Signal assets and traded tokens are independent, and Buy uses an explicit USDC allocation.
+Demo uses live market observations with simulated execution in the actual product. Development screenshot fixtures are visibly labeled, never inserted as public fallback. Live is experimental and a funded end-to-end wallet swap remains unverified. New Live visual graphs use explicit vault funding through the shared deployed execution engine. Historical wallet-approved graph trades retain individual approval without automatic conversion. Missing/stale data blocks affected evaluation. Signal assets and traded tokens are independent, and Buy uses an explicit USDC allocation.
 
 ## Persistent Actions extension
 
@@ -105,7 +105,7 @@ The primary action remains **Activate**. For a new Live graph, review the exact 
 
 Show **Waiting for wallet approval**, **Confirming funding**, **Monitoring**, **Paused**, **Needs attention**, **Completed** and **Stopped** truthfully. Monitoring requires confirmed transactions and policy/current-balance checks for every member. An unsigned review never starts monitoring. After submission, explain that the worker continues if the page closes. A missing operator fee reserve blocks preparation before customer funds move and identifies the operator action needed.
 
-Keep recovery in the existing plan details: reuse an unresolved signed submission, prepare only remaining failed allocations, and expose owner withdrawal/revocation independently. Cancellation stops future activation or actions; already submitted transactions still reconcile. Preserve historical graph approval controls where they still apply. The bridge is implemented locally; deployment and a real funded swap remain unverified. Avoid guarantees about market opportunities, timing or fills.
+Keep recovery in the existing plan details: reuse an unresolved signed submission, prepare only remaining failed allocations, and expose owner withdrawal/revocation independently. Cancellation stops future activation or actions; already submitted transactions still reconcile. Preserve historical graph approval controls where they still apply. The bridge deployment is verified; a real funded swap remains unverified. Avoid guarantees about market opportunities, timing or fills.
 
 Focused UI/UX Pro Max guidance verified for this surface: visible multi-step progress, actionable error recovery and predictable Back behavior. The existing native fields, segmented choices and modal are retained; inspected shadcn form/accordion primitives and Magic UI search did not justify new dependencies for this scope.
 
@@ -114,3 +114,5 @@ Focused UI/UX Pro Max guidance verified for this surface: visible multi-step pro
 Automations and the visual editor use the same `TokenPicker`, including modal search, mint identity, registration feedback, focus handling and responsive layout. Buy searches by name, symbol or full mint and selects a newly discovered token only after server-confirmed registration. The setup form must not maintain a separate list of supported choices.
 
 Sell once, DCA Sell and visual Sell use one mode-aware available-balance helper. The picker shows only eligible holdings with a positive unreserved amount and displays that amount beside each token. Demo quantities come from the simulated portfolio; Live quantities require a ready, matching wallet snapshot with no simulated modifications. Restricted tokens, the USDC funding/proceeds asset and unsupported assets stay out of Sell choices. Search filters these holdings rather than introducing unowned market results. Token selection remains separate from wallet authority, activation and funding.
+
+Activation progress and errors appear above the editor and plan list, where they remain visible after Activate. Reuse the shared error banner; a funding failure must not look like an unresponsive button.

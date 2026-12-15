@@ -851,6 +851,9 @@ export function Workspace({ view }: { view: View }) {
                     wait until fresh market data returns.
                   </p>
                 )}
+              {(view === "rules" || view === "plans") && (
+                <GraphVaultProgress controller={graphVault} />
+              )}
               {view === "portfolio" && (
                 <AutomationOverview
                   accountId={state.ownerId}
@@ -949,9 +952,6 @@ export function Workspace({ view }: { view: View }) {
                     />
                   )}
                 </>
-              )}
-              {(view === "rules" || view === "plans") && (
-                <GraphVaultProgress controller={graphVault} />
               )}
               <footer className="workspace-footer">
                 <div>

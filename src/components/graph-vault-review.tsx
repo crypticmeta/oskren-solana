@@ -1,5 +1,5 @@
 "use client";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Info } from "lucide-react";
 import { Modal } from "./modal";
 import { graphVaultStatus, type useGraphVault } from "@/client/use-graph-vault";
 import { automationAmountLabel } from "./automation-panel";
@@ -173,9 +173,10 @@ export function GraphVaultProgress({ controller }: { controller: Controller }) {
   return (
     <>
       {controller.error && !controller.review && (
-        <p className="field-error" role="alert">
-          {controller.error}
-        </p>
+        <div className="error-banner" role="alert">
+          <Info size={20} aria-hidden="true" />
+          <span>{controller.error}</span>
+        </div>
       )}
       {controller.groups
         .filter((g) =>

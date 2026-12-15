@@ -22,7 +22,7 @@ A public landing page introduces the product; the app contains Portfolio, Rules,
 
 - Preserve existing routes, graph editing, token search, saved-plan editing, activation, monitoring, retries, sharing and wallet flows.
 - Demo uses real CoinGecko observations and simulated execution. Sample holdings and imported wallet snapshots must stay clearly distinguished from real funds.
-- Live is experimental and a funded Jupiter swap remains unverified. The local implementation supports explicit vault activation for new Live visual graphs and persistent strategies; deployment of the graph bridge is pending. Historical wallet-approved graph plans retain their approval model and are never converted automatically. Login never grants trading permission.
+- Live is experimental and a funded Jupiter swap remains unverified. Both editors support explicit vault activation through the same deployed execution engine. Historical wallet-approved graph plans retain their approval model and are never converted automatically. Login never grants trading permission.
 - A new strategy chooses a single Buy, a single Sell, or optional DCA. Conditions control activation, installments, pause/resume, stop and separate position exits. Repetition is explicit and budgeted. Signal assets and trade targets are independent.
 - Accounts, strategies and history persist without scheduled expiry. Browser credentials rotate and can be revoked separately. Execution never depends on an open browser or cookie lifetime.
 - Missing or stale data blocks affected evaluations. Do not imply guaranteed fills or verified funded execution. The vault deployment is verified in docs/strategy-vault-mainnet-deployment-2026-12-15.md; the engineering review is not independent security certification.

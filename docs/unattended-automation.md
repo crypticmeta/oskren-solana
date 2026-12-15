@@ -1,6 +1,6 @@
 # Persistent automation
 
-The new Live visual-graph vault bridge is implemented locally; deployment is pending and no funded Jupiter swap has been verified. Historical evidence records the [mainnet strategy-vault deployment](strategy-vault-mainnet-deployment-2026-12-15.md) and an [app release with unattended Demo execution](production-release-2026-12-15.md). That evidence does not establish deployment or funded execution of this bridge. New installations remain disabled by default.
+The [Live visual-graph bridge is deployed](verification/visual-vault-activation-2026-12-15.md). New visual rules and form-based Automations share the vault-backed worker: approve funding once, then leave the app. No funded Jupiter swap has been verified. Historical evidence records the [mainnet strategy-vault deployment](strategy-vault-mainnet-deployment-2026-12-15.md) and an [app release with unattended Demo execution](production-release-2026-12-15.md). Live is restricted to the private owner pilot; new installations remain disabled by default.
 
 ## Product behaviour
 
