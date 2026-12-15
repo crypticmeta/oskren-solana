@@ -1,6 +1,6 @@
 # Execution budgets and refunds
 
-This source revision adds owner-funded execution reserves to public Live plans. Deployment verification is pending. No funded Jupiter swap or real refund is claimed by this document.
+The [public Live release](verification/public-live-budgets-2026-12-15.md) deploys owner-funded execution reserves for public Live plans. App/worker health, public access boundaries and the additive schema have been verified. No funded Jupiter swap or real refund is claimed by this document.
 
 ## What activation funds
 

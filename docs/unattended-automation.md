@@ -1,6 +1,6 @@
 # Persistent automation
 
-This source revision opens Live participation to any verified compatible wallet and funds automatic execution from each plan's prepaid SOL reserve. Demo is removed from the product, public API and worker. Deployment of this revision is pending verification; no funded Jupiter swap has been verified. Earlier [graph activation](verification/visual-vault-activation-2026-12-15.md) and [mainnet program](strategy-vault-mainnet-deployment-2026-12-15.md) records describe their named artifacts. The existing vault program is unchanged.
+The [deployed public revision](verification/public-live-budgets-2026-12-15.md) opens Live participation to any verified compatible wallet and funds automatic execution from each plan's prepaid SOL reserve. Demo is removed from the product, public API and worker. The app and worker deployment is verified; no funded Jupiter swap or real refund has been verified. Earlier [graph activation](verification/visual-vault-activation-2026-12-15.md) and [mainnet program](strategy-vault-mainnet-deployment-2026-12-15.md) records describe their named artifacts. The existing vault program is unchanged.
 
 ## Product behaviour
 

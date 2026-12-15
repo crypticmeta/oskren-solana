@@ -1,6 +1,6 @@
 # Self-hosting Oskren
 
-The hosted application is [app.oskren.space](https://app.oskren.space), with the landing page at [oskren.space](https://oskren.space). Hosting availability is separate from execution validation: **Live mode has not been tested end to end with a funded wallet.** This source revision exposes verified-wallet Live participation only; deployment verification of its public-access and execution-budget changes is pending. Historical Demo checks describe earlier releases.
+The hosted application is [app.oskren.space](https://app.oskren.space), with the landing page at [oskren.space](https://oskren.space). Hosting availability is separate from execution validation: **Live mode has not been tested end to end with a funded wallet.** The [public execution-budget release](verification/public-live-budgets-2026-12-15.md) exposes verified-wallet Live participation only; its deployed app, worker and additive schema are verified. Historical Demo checks describe earlier releases.
 
 For development, follow the [README](../README.md). The repository does not contain hosted credentials, database backups or private release records. Publishing this repository does not deploy changes to the hosted app.
 
@@ -87,4 +87,4 @@ For the implemented quote, signature, submission and reconciliation contracts, s
 
 ## Verified hosted release
 
-The [15 December 2026 release record](production-release-2026-12-15.md) identifies each deployed source and its observed checks, including earlier simulated checks. It does not establish deployment of this pending public execution-budget revision. Real funded Jupiter execution remains unverified. That installation uses both environment files and the worker-only signing overlay; retain those inputs for future service operations.
+The [15 December 2026 release record](production-release-2026-12-15.md) identifies each deployed source and its observed checks, including earlier simulated checks. The later [public execution-budget record](verification/public-live-budgets-2026-12-15.md) identifies that separate deployment and its verification boundaries. Real funded Jupiter execution remains unverified. That installation uses both environment files and the worker-only signing overlay; retain those inputs for future service operations.

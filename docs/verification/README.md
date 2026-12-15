@@ -2,25 +2,31 @@
 
 **Live mode has not been tested end to end with a funded user wallet.** Its quote, signature, submission and reconciliation code is implemented; synthetic signatures and mocked provider/RPC responses do not establish a successful real swap.
 
-Demo uses real CoinGecko observations with simulated execution. An imported wallet balance is a snapshot used by the app; Demo never moves those tokens. Missing or stale market data stays unavailable instead of being replaced with a fictional price.
+The current product, public API and worker expose Live wallet execution only. Demo is retired; earlier simulated records and screenshots remain dated historical evidence. Imported wallet balances remain snapshots, and missing or stale observations remain unavailable.
 
 ## Latest release
 
-The [Activate-and-monitor review](activation-flow-2026-12-15.md) records 143 focused tests, local Demo monitoring and responsive checks, and the guarded old-plan cleanup. [Release evidence](activation-release-2026-12-15.json) identifies deployed source `1d7720be8ec000412440d03b64b3d82a5845487c`, verified public release/health and preservation checks. Public browser checks passed for separate Demo/Live Plans empty states and mode-matched create links, with no removed rows visible. Demo was restored and the existing wallet session preserved; no imports, plan creation, activation or wallet actions were performed. The single-owner funded pilot remains paused and no funded settlement is claimed.
+The [public Live execution-budget release](public-live-budgets-2026-12-15.md) records deployed runtime source `6b5dedc8473737fb6157ac8f8e7a4566ced2d9a4`, release `20261215T173518Z-8778e69dc721`. Both public domains return the exact release, web/worker/database health passes, wallet-only API boundaries are verified, the legacy owner allowlist is blank, and budget migrations preserve existing data. Activation includes a default refundable 0.001 SOL reserve. The existing Solana program is unchanged.
+
+Local unsigned mainnet simulation exercised initial funding with 10 USDC plus the SOL reserve. Financial fixtures and browser checks cover their named boundaries; neither proves a funded swap or refund. See the release record for the full-suite timeout and isolated rerun, rather than treating deployment health as complete execution validation.
+
+## Earlier releases
+
+The [Activate-and-monitor review](activation-flow-2026-12-15.md) and [release evidence](activation-release-2026-12-15.json) identify source `1d7720be8ec000412440d03b64b3d82a5845487c` and its earlier private-pilot, separate-mode behavior. Those checks and screenshots describe that release; Demo and the participant allowlist are no longer current product behavior. Historical plans and results were preserved, not converted into permissions.
 
 ## Evidence boundaries
 
 | Area                        | Status                                                                                                            |
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | Hosted app and landing page | Deployed at the public Oskren domains; availability is separate from Live execution                               |
-| Demo                        | Real-price simulated buys/sells were exercised during development                                                 |
+| Historical simulations      | Retired from the product; earlier real-price simulated checks remain dated records                               |
 | Token discovery             | Public API search and canonical SOL/WSOL presentation checked in the in-app browser                               |
 | Rule editor                 | Drag/drop, modal edits, independent actions, themes and mobile layouts checked during development                 |
 | Live execution              | Implemented and fixture-tested; funded wallet end-to-end validation remains outstanding                           |
 | Wallet compatibility        | Extension discovery/UI and API boundaries checked; complete user-owned provider/device matrix remains outstanding |
 | Profitability               | No profitability claim or historical performance result                                                           |
 
-The first three [current screenshots](../screenshots/) were captured from the public site on 15 December 2026 using the crypticmeta Chrome profile. The fourth, `automation-setup.jpg`, now shows the shared Sell picker in an isolated local Demo environment running the then-deployed image from source `5694552ca66cf6da0e097c2966fadcfb38bbfb89`. Its RAY 9.393985 holding follows a simulated purchase. Workspace captures use disconnected Demo mode with sample holdings and simulated trades. Public token mint addresses are not wallet identifiers. No wallet connection or signing was part of those captures. The [final UI audit](final-ui-audit-2026-12-15.md) records the responsive checks, autosave and condition-preview verification separately from funded Live execution.
+The first three [historical screenshots](../screenshots/) were captured from the public site on 15 December 2026 using the crypticmeta Chrome profile. The fourth, `automation-setup.jpg`, now shows the shared Sell picker in an isolated local Demo environment running the then-deployed image from source `5694552ca66cf6da0e097c2966fadcfb38bbfb89`. Its RAY 9.393985 holding follows a simulated purchase. Workspace captures use disconnected Demo mode with sample holdings and simulated trades. Public token mint addresses are not wallet identifiers. No wallet connection or signing was part of those captures. The [final UI audit](final-ui-audit-2026-12-15.md) records the responsive checks, autosave and condition-preview verification separately from funded Live execution.
 
 The later [automation setup review](automation-stepper-2026-12-15.md) covers the Trade → Trigger → Review form, 24 local responsive/theme cases, focused errors, save/activation recovery and a local simulated buy. Its earlier empty-form mobile screenshot has been replaced by the Demo holdings-picker capture described above. [Deployment evidence](automation-stepper-release-2026-12-15.json) identifies its exact application source and preserves the distinction between a configured private pilot and unverified funded execution.
 
