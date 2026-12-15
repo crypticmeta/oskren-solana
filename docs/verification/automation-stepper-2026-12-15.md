@@ -36,4 +36,10 @@ Installed wallet extensions emitted provider-injection collisions. No applicatio
 
 The real funded test is paused at the user's request. Existing production access remains restricted to one private pilot owner. This UI work did not fund the executor, sign an allocation, arm the real strategy or verify a funded Jupiter swap. A prior unsigned vault-preparation request does not establish authorisation or funding.
 
-Production build, cutover and public UI checks are recorded separately after deployment in the production release record.
+## Deployed checks
+
+Release `20261215T125027Z-a5fc6f02efac` deploys exact application source `1ba0c9eabb9908b58f917e43cc49228508f71413`. The production build and isolated migration/credential checks passed. Independent public HTTP checks confirmed the release on both domains and ready database/worker health. The database, neighboring containers, edge proxy, private pilot restriction and worker-only signing mount were preserved.
+
+The public browser rendered the Trade form on desktop and at 390 pixels with no document overflow. Empty-amount validation kept focus on the amount and linked its error. Opening Rules without a surface parameter selected the Visual editor. The existing prepared Live draft showed its exact allocation, trigger, execution limits and no-expiry policy with an authorisation continuation action; that action was not clicked. No public strategy was activated or funded in these checks. The mobile screenshot in `docs/screenshots/automation-setup.jpg` was captured from the public release without a wallet identifier visible.
+
+The prior dark-theme preference and temporary viewport settings were restored. Console errors on the inspected public tab came from installed Phantom/Zerion extensions; no application-origin console error was observed. The [production release record](../production-release-2026-12-15.md) and [public evidence](automation-stepper-release-2026-12-15.json) contain the deployment receipt separately from local Demo execution.

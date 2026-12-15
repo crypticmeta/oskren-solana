@@ -18,6 +18,8 @@ Demo uses real CoinGecko observations with simulated execution. An imported wall
 
 The [current screenshots](../screenshots/) were refreshed from the public site on 15 December 2026 using the crypticmeta Chrome profile. Workspace captures use disconnected Demo mode with sample holdings and simulated trades. Public token mint addresses are not wallet identifiers. No wallet connection or signing was part of those captures. The [final UI audit](final-ui-audit-2026-12-15.md) records the responsive checks, autosave and condition-preview verification separately from funded Live execution.
 
+The later [automation setup review](automation-stepper-2026-12-15.md) covers the Trade → Trigger → Review form, 24 local responsive/theme cases, focused errors, save/activation recovery and a local simulated buy. Its additional public mobile screenshot shows an empty Demo form with no wallet identifier visible. [Deployment evidence](automation-stepper-release-2026-12-15.json) identifies its exact application source and preserves the distinction between a configured private pilot and unverified funded execution.
+
 ## Run checks locally
 
 Use the [setup instructions](../../README.md) with a local database and private `.env`, then run:

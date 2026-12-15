@@ -1,8 +1,20 @@
 # Production release — 15 December 2026
 
-## Latest: final UI release
+## Latest: step-by-step automation setup
 
-The final UI release is running at [app.oskren.space](https://app.oskren.space): `20261215T113452Z-6bcd0a85f3a3`, exact source commit `d8016294c82a7c5f9bb4cd3f7dcee741ee6f2318`. This supersedes both the earlier production release below and the intermediate `b7697e0` UI release. The final correction preserves an entered threshold such as `10.004` in the node summary, generated description and activation review.
+The automation setup release is running at [app.oskren.space](https://app.oskren.space/rules?surface=actions&mode=demo): `20261215T125027Z-a5fc6f02efac`, exact application source `1ba0c9eabb9908b58f917e43cc49228508f71413`. It replaces the previous app image with a Trade → Trigger → Review flow. DCA is optional, advanced controls are disclosed when needed, and saved automation management remains in Plans. Rules still opens in the Visual editor by default.
+
+The production image build, isolated database restore/migration and credential recovery/revocation checks passed. Cutover took a fresh validated database backup and preserved existing account state, PostgreSQL, unrelated running containers, the edge proxy and the worker-only executor mount. Independent read-only checks confirmed the exact source on both public domains, ready database/worker health and the existing restriction to one private pilot owner. The image archive SHA-256 is `a1db3427ac1593a9b142ba679c1a423e9eee9a643d62969caf5aa977f2a6c5ee`.
+
+Public browser checks confirmed the new Trade form, its mobile reflow and focused validation, the default Visual editor, and the existing prepared strategy's read-only review/authorisation continuation. The paused strategy retained its exact allocation, condition and limits. No authorisation, funding or real activation was performed. The original dark-theme preference and temporary viewport settings were restored after checking. Public console errors were limited to installed wallet-extension injection collisions.
+
+The mainnet program was unchanged. The private pilot had been configured after the prior UI release; this deployment preserves that existing configuration. The funded test remains paused, the executor was not funded by this work, and a funded Jupiter swap remains unverified. The prior release's disabled/empty-allowlist statements below describe its historical deployment state.
+
+[Setup verification](verification/automation-stepper-2026-12-15.md) records local browser checks and the full-suite scheduling timeout with its successful isolated rerun. [Public release evidence](verification/automation-stepper-release-2026-12-15.json) separates those checks from deployment and funded execution. The public mobile [setup screenshot](screenshots/automation-setup.jpg) was captured from this release. Later documentation-only commits do not change the deployed application source above.
+
+## Historical: final UI release
+
+The previous final UI release was `20261215T113452Z-6bcd0a85f3a3`, exact source commit `d8016294c82a7c5f9bb4cd3f7dcee741ee6f2318`. It superseded both the initial production release below and the intermediate `b7697e0` UI release. Its threshold correction preserves an entered value such as `10.004` in the node summary, generated description and activation review.
 
 Independent checks confirmed the exact public release, healthy web/worker services and ready database/worker health. Deployment preserved existing account state, plans and runs, the PostgreSQL container, unrelated service containers and edge proxy configuration. The released image's configuration and filesystem layers matched the reviewed build. Its exported archive SHA-256 is `d16d571840412338e9239c6b1778d9a83a0a994a3194f94da3b44751785775b5`.
 
@@ -31,7 +43,7 @@ Browser checks loaded Portfolio and Rules, including Buy once / Sell once / DCA,
 
 ## Small funded pilot still required
 
-Select the exact public owner wallet before enabling its pilot access. For a buy-once test, a practical starting allocation is 10 mainnet USDC plus about 0.01 SOL in that wallet for initialization rent and network fees. The worker delegate needs its own SOL fee balance; 0.01 SOL is a small initial fee allowance, not a guaranteed cost. The owner's allocation and per-trade limit should both be capped to the test size.
+The private owner pilot is configured, but its funded test is paused for UI review. Resume it only on the owner's instruction. Recheck wallet balances, the exact prepared allocation and current network costs at that point. The worker delegate requires its own SOL fee balance, separate from owner funds; no executor funding is included in this UI release. The owner's allocation and per-trade limit should both remain capped to the test size.
 
 The owner signs wallet authentication and the explicit vault initialization/funding transaction. The worker can then request only the approved pair and budget without further browser signatures. Verify a real buy, sell/exit, stop, owner revocation and owner withdrawal before expanding access. None of those funded outcomes has been claimed here. External signals and percentage slippage remain worker trust boundaries; see the security review.
 

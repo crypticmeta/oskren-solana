@@ -1,0 +1,80 @@
+{
+  "releaseId": "20261215T125027Z-a5fc6f02efac",
+  "gitCommit": "1ba0c9eabb9908b58f917e43cc49228508f71413",
+  "databaseStatePreserved": true,
+  "health": {
+    "database": "ready",
+    "worker": "ready",
+    "mode": "persistent-strategies-and-wallet-approved"
+  },
+  "automationEnabled": true,
+  "programAddress": "TY7pSVTYBxEQVL4PzYB6eNbUzGF9QWg4F7jbEPAbUEk",
+  "executorAddress": "5UAhGptDC6GvRWxqzvHaEV3rkpZd3CKQGoeeuYU5Fa5",
+  "executorSecretWorkerOnly": true,
+  "appHelperMovedFunds": false,
+  "liveTradingVerified": false,
+  "unrelatedContainerIdsPreserved": true,
+  "postgresContainerPreserved": true,
+  "proxyPreserved": true,
+  "pilotOwnerCount": 1,
+  "independentReadOnlyChecksPassed": true,
+  "publicOrigin": "https://app.oskren.space",
+  "publicReleaseVerified": true,
+  "landingReleaseVerified": true,
+  "publicHealth": {
+    "database": "ready",
+    "worker": "ready",
+    "mode": "persistent-strategies-and-wallet-approved"
+  },
+  "smartContractUnchangedByAppRelease": true,
+  "fundedPilotPaused": true,
+  "verifiedAt": "2026-12-15T12:59:11.898168+00:00",
+  "imageProvenance": {
+    "sourceSha256": "a5fc6f02efac3b84c58fe37cd92a1a61b28ebc069f1c4aa4b44cee2ffe858975",
+    "contentFingerprintSha256": "74ace57ad23d5754a108ffd0b8f15c0212ed7ad0f647a00fd45711f6155db4d8",
+    "archiveSha256": "a1db3427ac1593a9b142ba679c1a423e9eee9a643d62969caf5aa977f2a6c5ee",
+    "archiveBytes": 292079338,
+    "localConfigImageId": "sha256:d7bda68036632b5473f09b03fcb9b4caa8d418a7e95a3c9858ddf13daefe1891",
+    "remoteManifestImageId": "sha256:6d962e68410c7cba2f58d338dff3b7f04dd8dc2ce8d238a2dc817e8ddddaef7c",
+    "configAndRootfsMatch": true
+  },
+  "stagingChecks": {
+    "databaseRestorePassed": true,
+    "migrationPreservedState": true,
+    "credentialRoundtripAndRevocationPassed": true
+  },
+  "browserChecks": {
+    "visualEditorRemainsDefault": true,
+    "publicTradeFormRendered": true,
+    "publicDesktopAnd390pxNoDocumentOverflow": true,
+    "emptyAmountFocusAndLinkedError": true,
+    "preparedDraftExactReadOnlyContinuation": true,
+    "realStrategyActivated": false,
+    "fundingOrSigningPerformed": false,
+    "publicApplicationConsoleErrorsObserved": false,
+    "extensionInjectionCollisionsObserved": true,
+    "viewportAndThemeRestored": true
+  },
+  "localChecks": {
+    "typecheckPassed": true,
+    "formattingPassed": true,
+    "responsiveThemeCases": 24,
+    "focusedFormSetupTestsPassed": 23,
+    "analyticsTestsPassed": 15,
+    "fullSuitePassed": 774,
+    "fullSuiteTotal": 775,
+    "fullSuiteFiles": 62,
+    "fullSuiteFailure": "Existing 501-session worker-fairness case exceeded its 15-second timeout under machine load.",
+    "isolatedFairnessRetest": {
+      "passed": 2,
+      "testTimeoutSeconds": 60,
+      "fileDurationSeconds": 19.65
+    },
+    "simulatedBuyOnceCompleted": true,
+    "realFundsMoved": false
+  },
+  "limitations": [
+    "Funded Jupiter execution, sell or exit, owner revocation and withdrawal remain unverified.",
+    "Physical touch devices and Safari were not checked in this setup review."
+  ]
+}

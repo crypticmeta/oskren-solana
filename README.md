@@ -47,6 +47,8 @@ Demo fills use observed token/USD and USDC/USD prices, rounded to token atomic u
 
 For a persistent Demo instead, open [Rules → Automations](https://app.oskren.space/rules?surface=actions). In **Trade**, choose Buy once, Sell once or DCA and enter the token and amount. In **Trigger**, choose whether to start after activation or wait for conditions. **Review** shows the exact allocation, trigger and limits before activation. A name is optional. Back and Edit preserve your entries; valid changes save automatically. Inspect saved strategies and outcomes in Plans and Activity. The worker continues while the browser is closed. DCA is optional and adds an installment size, interval and budget.
 
+[Public mobile automation setup](docs/screenshots/automation-setup.jpg) · [Setup and release verification](docs/verification/automation-stepper-2026-12-15.md)
+
 ## Drafts and saved graph plans
 
 The visual editor keeps unfinished changes on the device and automatically syncs valid drafts after editing pauses. **Saving…**, **Saved**, **Saved on this device** and **Not synced** distinguish pending, acknowledged, local and failed persistence. Saving a draft never activates it or grants trading authority. **Activate** waits for the current draft to sync, then opens the review step.
