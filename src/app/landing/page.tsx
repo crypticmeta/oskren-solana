@@ -5,7 +5,7 @@ export const metadata: Metadata = {
   metadataBase: new URL("https://oskren.space"),
   title: "Oskren — Live entry and exit rules for Solana",
   description:
-    "Build visual entry and exit rules for Solana. Set a price condition, watch live CoinGecko data and approve each real swap in your wallet. Demo is also available.",
+    "Build automatic entry and exit rules for Solana. Approve your trading allocation and refundable execution reserve once, then let your plan monitor conditions.",
   alternates: { canonical: "https://oskren.space/" },
   robots: {
     index: true,
@@ -13,9 +13,9 @@ export const metadata: Metadata = {
     "max-image-preview": "large",
   },
   openGraph: {
-    title: "Oskren — Set the signal. Approve the trade.",
+    title: "Oskren — Set the rule. Let it run.",
     description:
-      "Choose what to buy, sell, or both on Solana, set your price condition and approve each real swap in your wallet. Explore the rules in Demo before moving funds.",
+      "Choose what to buy or sell on Solana, set your conditions, and approve funding once. Your plan runs while you’re away.",
     url: "https://oskren.space/",
     siteName: "Oskren",
     type: "website",
@@ -35,7 +35,7 @@ export const metadata: Metadata = {
     creator: "@crypticmetadev",
     title: "Oskren — Live entry and exit rules for Solana",
     description:
-      "Choose what to buy, sell, or both on Solana, set your price condition and approve each real swap in your wallet. Demo is also available.",
+      "Choose what to buy or sell on Solana, set your conditions, and approve funding once, including a refundable SOL execution reserve.",
     images: [
       {
         url: "https://oskren.space/social/oskren-preview-v2.png",
@@ -70,13 +70,13 @@ const structuredData = {
       inLanguage: "en",
       image: "https://oskren.space/social/oskren-preview-v2.png",
       description:
-        "Build visual entry and exit rules for Solana tokens. Set a price condition, watch live CoinGecko data and approve each real swap in your wallet. Live is in beta; simulated Demo trades are also available.",
+        "Build automatic entry and exit rules for Solana tokens using live CoinGecko observations, owner-controlled trading vaults and prepaid execution reserves.",
       sameAs: ["https://x.com/oskrendotspace"],
       featureList: [
         "Visual entry and exit rules for Solana",
-        "Wallet-approved Live swaps in beta",
+        "Owner-approved funding for automatic trades",
         "Live CoinGecko price conditions",
-        "Optional simulated Demo trades",
+        "Refundable SOL execution reserves",
         "Shareable rule templates and downloadable PNG cards",
       ],
     },

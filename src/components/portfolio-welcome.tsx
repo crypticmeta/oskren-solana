@@ -23,7 +23,6 @@ import "./portfolio-welcome.css";
 /** A product preview, never a substitute for a connected wallet's balances. */
 export function PortfolioWelcome({
   state,
-  executionMode,
 }: {
   state: AppState;
   executionMode: "paper" | "wallet";
@@ -31,7 +30,7 @@ export function PortfolioWelcome({
   const [sellBps, setSellBps] = useState<SaleBasisPoints>(
     INTRO_EXAMPLE.sellBps,
   );
-  const ruleUrl = `/rules?mode=${executionMode === "wallet" ? "live" : "demo"}#rule=${encodeRuleTemplate({ ...INTRO_EXAMPLE, sellBps })}`;
+  const ruleUrl = `/rules#rule=${encodeRuleTemplate({ ...INTRO_EXAMPLE, sellBps })}`;
   const signal = state.assets.find(
     (asset) => asset.id === INTRO_EXAMPLE.signalId,
   )!;
@@ -52,17 +51,9 @@ export function PortfolioWelcome({
         <div className="welcome-copy">
           <h1 id="welcome-title">Portfolio</h1>
           <p className="welcome-description">
-            {executionMode === "wallet"
-              ? "Set a price condition and choose what to buy or sell. Connect your wallet to use your holdings and approve real swaps."
-              : "Try a rule with live prices and simulated trades using sample holdings. No wallet needed."}
+            Connect your wallet, choose what to buy or sell, and set the
+            conditions. Approve funding once to start automatic trading.
           </p>
-          {executionMode === "paper" && (
-            <div className="welcome-actions">
-              <Link href={ruleUrl} className="button">
-                Try sample rule <ArrowRight size={18} aria-hidden="true" />
-              </Link>
-            </div>
-          )}
         </div>
 
         <figure
@@ -70,7 +61,7 @@ export function PortfolioWelcome({
           aria-label="Illustrative Solana rule with independent Buy and Sell actions"
         >
           <figcaption>
-            <strong>Try a sample rule</strong>
+            <strong>Explore a rule</strong>
             <span>Illustrative · Not activated</span>
           </figcaption>
           <div className="welcome-rule-body">
@@ -207,9 +198,8 @@ export function PortfolioWelcome({
         </ul>
       </section>
       <p className="welcome-footnote">
-        {executionMode === "wallet"
-          ? "Live plans monitor your condition. Each triggered swap needs your wallet approval."
-          : "Demo never moves funds. The builder uses labeled sample holdings until you connect a wallet."}
+        Approve your allocation and execution reserve once. Oskren monitors
+        conditions and executes matching trades automatically.
       </p>
     </div>
   );

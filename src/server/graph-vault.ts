@@ -1,3 +1,4 @@
+import { listExecutionBudgets } from "./execution-budget";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { pool, table } from "./db";
@@ -20,6 +21,7 @@ import { compileFlowVaultMembers } from "../core/flow-vault";
 import {
   requireAutomationAuthority,
   requireAutomationFunding,
+  requireStrategyExecutionBudget,
   stageSignedVaultRequest,
   vaultCommand,
 } from "./automation-execution";
@@ -61,10 +63,12 @@ export async function listGraphVaultGroups(
     [owner, ids],
   );
   const byId = new Map(rows.rows.map((row) => [row.id, row]));
+  const { budgets } = await listExecutionBudgets(owner);
   return {
     groups: groups.rows.map((g) => ({
       id: g.id,
       planId: g.plan_id,
+      executionBudget: budgets.find((b) => b.scopeId === `graph:${g.plan_id}`),
       revision: g.revision,
       status: g.status,
       error: g.error || undefined,
@@ -440,8 +444,10 @@ export async function graphVaultCommand(owner: string, input: unknown) {
           continue;
         if (cmd.operation === "resume" && child.runtime.status !== "paused")
           continue;
-        if (cmd.operation === "resume")
+        if (cmd.operation === "resume") {
           await requireAutomationAuthority(owner, child, db);
+          await requireStrategyExecutionBudget(db, owner, child.id);
+        }
         let runtime = controlAutomation(
           child.runtime,
           cmd.operation === "cancel" ? "stop" : cmd.operation,
@@ -582,6 +588,11 @@ export async function processGraphVaultGroups(limit = 20) {
             );
           if (req.rows[0]?.status !== "confirmed") return;
           await requireAutomationFunding(candidate.account_id, child, db);
+          await requireStrategyExecutionBudget(
+            db,
+            candidate.account_id,
+            child.id,
+          );
         }
         for (const child of children)
           await db.query(

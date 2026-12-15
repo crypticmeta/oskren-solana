@@ -25,6 +25,7 @@ export async function evaluateSession(
   sessionId: string,
   livePrices?: Prices,
   liveError?: string,
+  liveOnly = false,
 ) {
   await lockedState(sessionId, async (state, db) => {
     const now = new Date().toISOString();
@@ -45,6 +46,7 @@ export async function evaluateSession(
       } else if (liveError) state.market.error = liveError;
     }
     for (const plan of state.plans) {
+      if (liveOnly && plan.executionMode !== "wallet") continue;
       if (plan.status !== "active" || plan.executionModel === "vault") continue;
       if (plan.flow) {
         try {
@@ -373,18 +375,23 @@ export async function processQueuedJobs(limit = 30) {
   }
 }
 
-export async function workerTick(livePrices?: Prices, liveError?: string) {
+export async function workerTick(
+  livePrices?: Prices,
+  liveError?: string,
+  liveOnly = false,
+) {
   // Idle workspaces read the shared market snapshot. Only active plans need
   // evaluation writes; oldest-first still rotates bounded active-plan batches.
   const sessions = await pool.query(
     `SELECT id FROM ${table("sessions")} WHERE
      EXISTS (SELECT 1 FROM jsonb_array_elements(state->'plans') AS plan
-                 WHERE plan->>'status'='active')
+                 WHERE plan->>'status'='active' AND (NOT $1::boolean OR plan->>'executionMode'='wallet'))
      ORDER BY updated_at ASC,id ASC LIMIT 500`,
+    [liveOnly],
   );
   for (const { id } of sessions.rows)
-    await evaluateSession(id, livePrices, liveError);
-  await processQueuedJobs();
+    await evaluateSession(id, livePrices, liveError, liveOnly);
+  if (!liveOnly) await processQueuedJobs();
   await pool.query(
     `INSERT INTO ${table("worker_status")}(id,last_seen_at,last_evaluated_at,error) VALUES(1,now(),now(),NULL) ON CONFLICT(id) DO UPDATE SET last_seen_at=now(),last_evaluated_at=now(),error=NULL`,
   );

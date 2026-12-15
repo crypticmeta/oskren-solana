@@ -2,6 +2,7 @@ import "dotenv/config";
 import { Pool, type PoolClient } from "pg";
 import { migrateAutomation } from "./automation-schema";
 import { migrateGraphVault } from "./graph-vault-schema";
+import { migrateExecutionBudgets } from "./execution-budget-schema";
 import { migrateVaultExecution } from "./vault-schema";
 
 const schema = process.env.DB_SCHEMA || "exit_engine";
@@ -9,6 +10,10 @@ if (!/^[a-z][a-z0-9_]{0,62}$/.test(schema))
   throw new Error("Invalid DB_SCHEMA");
 export const table = (
   name:
+    | "execution_budgets"
+    | "execution_budget_deposits"
+    | "execution_fee_reservations"
+    | "execution_budget_requests"
     | "sessions"
     | "browser_credentials"
     | "wallet_accounts"
@@ -130,6 +135,7 @@ export async function migrate() {
     await migrateAutomation(db);
     await migrateVaultExecution(db);
     await migrateGraphVault(db);
+    await migrateExecutionBudgets(db);
     await db.query("COMMIT");
   } catch (error) {
     await db.query("ROLLBACK");

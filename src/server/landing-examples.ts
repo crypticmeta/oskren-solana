@@ -6,7 +6,7 @@ import type {
   LandingToken,
 } from "../components/landing-rule-example";
 
-const DEMO_RULE_URL = "https://app.oskren.space/rules?mode=demo";
+const RULE_URL = "https://app.oskren.space/rules";
 
 function token(id: string): LandingToken {
   const asset = getAsset(id)!;
@@ -31,13 +31,13 @@ export function landingExamples(): LandingExampleProps {
   const entryLinks = Object.fromEntries(
     ["25", "100", "250"].map((budgetUsdc) => [
       budgetUsdc,
-      `${DEMO_RULE_URL}#rule=${encodeRuleTemplate({ ...base, direction: "entry", budgetUsdc, sellBps: 5000, basket: { name: "BONK", assetIds: ["bonk"] } })}`,
+      `${RULE_URL}#rule=${encodeRuleTemplate({ ...base, direction: "entry", budgetUsdc, sellBps: 5000, basket: { name: "BONK", assetIds: ["bonk"] } })}`,
     ]),
   ) as LandingExampleProps["entryLinks"];
   const exitLinks = Object.fromEntries(
     ([2500, 5000, 10000] as const).map((sellBps) => [
       String(sellBps),
-      `${DEMO_RULE_URL}#rule=${encodeRuleTemplate({ ...base, direction: "exit", sellBps, basket: { name: "Speculative", assetIds: ["jupiter-exchange-solana", "bonk", "dogwifcoin"] } })}`,
+      `${RULE_URL}#rule=${encodeRuleTemplate({ ...base, direction: "exit", sellBps, basket: { name: "Speculative", assetIds: ["jupiter-exchange-solana", "bonk", "dogwifcoin"] } })}`,
     ]),
   ) as LandingExampleProps["exitLinks"];
   const combinedLinks = Object.fromEntries(
@@ -46,7 +46,7 @@ export function landingExamples(): LandingExampleProps {
       Object.fromEntries(
         ([2500, 5000, 10000] as const).map((sellBps) => [
           String(sellBps),
-          `${DEMO_RULE_URL}#rule=${encodeRuleTemplate({
+          `${RULE_URL}#rule=${encodeRuleTemplate({
             ...INTRO_EXAMPLE,
             budgetUsdc,
             sellBps,

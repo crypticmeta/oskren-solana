@@ -220,9 +220,9 @@ export function LandingRuleExample({
     <div className="landing-hero-grid">
       <div className="landing-hero-copy">
         <h1 id="landing-title">
-          Set the signal.
+          Set the rule.
           <br />
-          Approve the trade.
+          Let it run.
         </h1>
         <p className="landing-hero-description">
           Visual entry and exit rules for Solana. Connect market conditions to
@@ -231,22 +231,22 @@ export function LandingRuleExample({
         <div className="landing-hero-actions">
           <a className="landing-cta" href={href}>
             <ArrowRight size={18} aria-hidden="true" />
-            Try Demo
+            Use this rule
           </a>
           <a
             className="landing-cta landing-cta-secondary"
             href="https://app.oskren.space/rules?mode=live"
           >
             <Radio size={18} aria-hidden="true" />
-            Build a Live rule
+            Open app
           </a>
         </div>
         <p className="landing-hero-note">
           <Info size={22} aria-hidden="true" />
-          Real market data. Simulated Demo trades.
+          Approve funding once. Actions run automatically.
         </p>
         <p className="landing-live-note">
-          Live beta: funded trading has not yet been verified.
+          Review your allocation and refundable SOL reserve before activation.
         </p>
       </div>
       <div className="landing-product-stage">
@@ -309,7 +309,7 @@ export function LandingRuleExample({
               ref={signalControl}
               className="landing-example-control landing-signal"
               href={href}
-              aria-label={`Edit ${signal.name} signal in Demo`}
+              aria-label={`Edit ${signal.name} signal`}
             >
               <span className="landing-node-label">
                 <Radio size={14} aria-hidden="true" />
@@ -328,7 +328,7 @@ export function LandingRuleExample({
                 ref={conditionControl}
                 className="landing-example-control landing-condition"
                 href={href}
-                aria-label={`Edit ${signal.name} price condition: at or above ${thresholdUsd} US dollars in Demo`}
+                aria-label={`Edit ${signal.name} price condition: at or above ${thresholdUsd} US dollars`}
               >
                 <span className="landing-node-label">
                   <ChartNoAxesColumnIncreasing size={14} aria-hidden="true" />
@@ -412,13 +412,13 @@ export function LandingRuleExample({
             Illustrative rule: when {signal.name} is at or above {thresholdUsd}{" "}
             US dollars, buy {buyToken.symbol} with {budget} USDC and sell{" "}
             {Number(sellBps) / 100}% of {combinedSellToken.symbol}. Actions run
-            independently. Try Demo opens these settings without activating
-            them.
+            independently. Opening this draft loads these settings without
+            activating them.
           </p>
         </figure>
         <div className="landing-stage-footer">
-          <span>Change the amounts, then try this rule in Demo.</span>
-          <a href={href} aria-label="Open this example rule in Demo">
+          <span>Change the amounts, then open this draft.</span>
+          <a href={href} aria-label="Open this example rule">
             <ArrowRight size={18} aria-hidden="true" />
           </a>
         </div>

@@ -112,30 +112,15 @@ describe.skipIf(!process.env.DATABASE_URL)(
       await pool.end();
     });
 
-    it("runs after browser revocation, resumes persisted schedules after restarts, and never repeats a settled installment or stopped strategy", async () => {
+    it("keeps Live work durable after browser revocation and restarts without executing historical simulations", async () => {
       const session = await getSession(
         new Request("http://localhost:3000/api/state"),
       );
-      const initial = await readState(session.id);
-      expect(initial.market.mode).toBe("replay");
-      initial.portfolio!.balances["usd-coin"] = "100000000";
-      initial.portfolio!.balances["jupiter-exchange-solana"] = "0";
-      initial.portfolio!.paperUsdcAtomic = "0";
-      initial.activity.push({
-        id: "before-worker",
-        at: new Date().toISOString(),
-        type: "test",
-        message: "Persistent account history",
-      });
-      await pool.query(`UPDATE ${table("sessions")} SET state=$2 WHERE id=$1`, [
-        session.id,
-        JSON.stringify(initial),
-      ]);
-      let created = await automationCommand(session.id, {
+      const paper = await automationCommand(session.id, {
         type: "create",
         executionMode: "paper",
         definition: {
-          name: "One unattended Demo purchase",
+          name: "Historical simulation",
           action: {
             type: "buy",
             assetId: "jupiter-exchange-solana",
@@ -143,160 +128,72 @@ describe.skipIf(!process.env.DATABASE_URL)(
           },
         },
       });
-      const once = created.strategies[0];
-      created = await automationCommand(session.id, {
+      const simulation = paper.strategies[0];
+      await automationCommand(session.id, {
+        type: "arm",
+        id: simulation.id,
+        revision: simulation.revision,
+      });
+      const live = await automationCommand(session.id, {
         type: "create",
-        executionMode: "paper",
+        executionMode: "wallet",
         definition: {
-          name: "Persistent Demo DCA",
+          name: "Unfunded Live fixture",
           action: {
-            type: "dca",
-            direction: "buy",
+            type: "buy",
             assetId: "jupiter-exchange-solana",
-            installmentAtomic: "10000000",
-            budgetAtomic: "40000000",
-            intervalSeconds: 60,
+            amountAtomic: "10000000",
           },
         },
       });
-      const dca = created.strategies.find(
-        (strategy) => strategy.id !== once.id,
+      const strategy = live.strategies.find(
+        (s) => s.executionMode === "wallet",
       )!;
-      await automationCommand(session.id, {
-        type: "arm",
-        id: once.id,
-        revision: once.revision,
-      });
-      await automationCommand(session.id, {
-        type: "arm",
-        id: dca.id,
-        revision: dca.revision,
-      });
+      // This fixture seeds a runtime directly; the real activation API requires funding.
+      const { armAutomation } = await import("../src/core/automation");
+      await pool.query(
+        `UPDATE ${table("automation_strategies")} SET runtime=$2 WHERE id=$1`,
+        [strategy.id, JSON.stringify(armAutomation(strategy.runtime))],
+      );
       await revokeAllCredentials(session.id);
       await pool.query(
         `UPDATE ${table("sessions")} SET expires_at=now()-interval '1 year' WHERE id=$1`,
         [session.id],
       );
-      expect(
-        (
-          await pool.query(
-            `SELECT count(*)::int AS count FROM ${table("browser_credentials")} WHERE account_id=$1 AND revoked_at IS NULL`,
-            [session.id],
-          )
-        ).rows[0].count,
-      ).toBe(0);
-
       startWorker();
-      const first = await until(
+      await until(
         () => listAutomations(session.id),
-        (list) =>
-          list.intents.filter((intent) => intent.status === "confirmed")
-            .length === 2,
-        "first one-shot and DCA fills",
+        (list) => list.intents.some((i) => i.strategy_id === strategy.id),
+        "durable Live intent",
       );
-      expect(
-        first.strategies.find((strategy) => strategy.id === once.id)!.runtime
-          .status,
-      ).toBe("completed");
-      expect(
-        first.strategies.find((strategy) => strategy.id === dca.id)!.runtime,
-      ).toMatchObject({ installments: 1, spentAtomic: "10000000" });
-      expect(
-        first.intents.every(
-          (intent) =>
-            intent.result.simulated === true &&
-            intent.result.source === "replay",
-        ),
-      ).toBe(true);
-      const firstIds = first.intents.map((intent) => intent.id).sort();
       const firstHeartbeat = await until(
         heartbeat,
-        (value) => Boolean(value?.last_seen_at),
-        "worker heartbeat",
+        (h) => Boolean(h?.last_evaluated_at),
+        "worker cycle",
       );
-      expect(firstHeartbeat!.error).toBeNull();
       await stopWorker();
-
-      const restartProgress = (await heartbeat())!.last_evaluated_at;
       startWorker();
-      await waitForCompletedCycle(restartProgress);
-      const afterRestart = await listAutomations(session.id);
-      expect(afterRestart.intents.map((intent) => intent.id).sort()).toEqual(
-        firstIds,
-      );
+      await waitForCompletedCycle(firstHeartbeat!.last_evaluated_at);
+      const result = await listAutomations(session.id);
       expect(
-        afterRestart.strategies.find((strategy) => strategy.id === dca.id)!
-          .runtime.installments,
-      ).toBe(1);
-
-      // Advance the stored due timestamp instead of waiting for a 60-second slot.
-      await pool.query(
-        `UPDATE ${table("automation_strategies")} SET runtime=jsonb_set(runtime,'{nextDueAt}',to_jsonb((now()-interval '1 second')::text)) WHERE id=$1`,
-        [dca.id],
-      );
-      const second = await until(
-        () => listAutomations(session.id),
-        (list) =>
-          list.strategies.find((strategy) => strategy.id === dca.id)!.runtime
-            .installments === 2,
-        "next persisted DCA slot",
-      );
-      expect(second.intents).toHaveLength(3);
-      expect(new Set(second.intents.map((intent) => intent.id)).size).toBe(3);
+        result.intents.filter((i) => i.strategy_id === simulation.id),
+      ).toHaveLength(0);
       expect(
-        second.strategies.find((strategy) => strategy.id === dca.id)!.runtime
-          .spentAtomic,
-      ).toBe("20000000");
-      expect(
-        second.strategies.find((strategy) => strategy.id === once.id)!.runtime
-          .spentAtomic,
-      ).toBe("10000000");
-      await stopWorker();
-
-      const currentDca = (await listAutomations(session.id)).strategies.find(
-        (strategy) => strategy.id === dca.id,
-      )!;
-      await automationCommand(session.id, {
-        type: "stop",
-        id: dca.id,
-        revision: currentDca.revision,
-      });
-      await pool.query(
-        `UPDATE ${table("automation_strategies")} SET runtime=jsonb_set(runtime,'{nextDueAt}',to_jsonb((now()-interval '1 hour')::text)) WHERE id=$1`,
-        [dca.id],
+        result.intents.filter((i) => i.strategy_id === strategy.id),
+      ).toHaveLength(1);
+      const signed = await pool.query(
+        `SELECT count(*)::int n FROM ${table("automation_execution_attempts")}`,
       );
-      const stoppedHeartbeat = await heartbeat();
-      startWorker();
-      await waitForCompletedCycle(stoppedHeartbeat!.last_evaluated_at);
-      const stopped = await listAutomations(session.id);
-      expect(stopped.intents).toHaveLength(3);
+      expect(signed.rows[0].n).toBe(0);
       expect(
-        stopped.strategies.find((strategy) => strategy.id === dca.id)!.runtime,
-      ).toMatchObject({
-        status: "stopped",
-        installments: 2,
-        spentAtomic: "20000000",
-      });
-      const state = await readState(session.id);
-      expect(state.portfolio!.balances["usd-coin"]).toBe("70000000");
-      expect(state.activity.some((event) => event.id === "before-worker")).toBe(
-        true,
-      );
-      expect(state.walletAddress).toBeUndefined();
-      expect(
-        stopped.intents.every((intent) => intent.result.simulated === true),
+        result.intents.every(
+          (i) =>
+            !["submitted", "confirmed", "outcome_unknown"].includes(i.status),
+        ),
       ).toBe(true);
-      expect(
-        (
-          await pool.query(
-            `SELECT count(*)::int AS count FROM ${table("automation_vault_requests")}`,
-          )
-        ).rows[0].count,
-      ).toBe(0);
-      expect(workerLog).toContain("Strategy worker starting");
+      expect((await readState(session.id)).walletAddress).toBeUndefined();
+      expect(workerLog).toContain("owner-funded execution budgets");
       expect(workerLog).not.toContain("Worker iteration failed");
-      expect(workerLog).not.toContain("CoinGecko refresh failed");
-      expect(workerLog).not.toContain("Automation evaluation failed");
-    }, 35_000);
+    }, 25000);
   },
 );

@@ -8,14 +8,14 @@ export const metadata: Metadata = {
   metadataBase: new URL("https://app.oskren.space"),
   title: "Oskren — Solana entry and exit rule builder",
   description:
-    "Set conditions for Solana buys and sells. Approve a plan’s funding once for automatic execution, or explore with simulated Demo trades.",
+    "Set conditions for Solana buys and sells. Approve a plan’s funding once for automatic execution, with a refundable SOL execution reserve.",
   applicationName: "Oskren",
   robots: { index: false, follow: false },
   icons: { icon: "/brand/oskren/oskren-logo-transparent-256.png" },
   openGraph: {
     title: "Oskren — Solana entry and exit rule builder",
     description:
-      "Choose a signal and conditions for automatic Solana buys and sells. Approve funding once, or try simulated Demo trades.",
+      "Choose a signal and conditions for automatic Solana buys and sells. Approve funding once, including a refundable SOL execution reserve.",
     url: "https://app.oskren.space/",
     siteName: "Oskren",
     type: "website",
@@ -35,7 +35,7 @@ export const metadata: Metadata = {
     creator: "@crypticmetadev",
     title: "Oskren — Solana entry and exit rule builder",
     description:
-      "Choose a signal and conditions for automatic Solana buys and sells. Approve funding once, or try simulated Demo trades.",
+      "Choose a signal and conditions for automatic Solana buys and sells. Approve funding once, including a refundable SOL execution reserve.",
     images: [
       {
         url: "https://oskren.space/social/oskren-preview-v2.png",

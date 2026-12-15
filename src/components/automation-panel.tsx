@@ -97,6 +97,8 @@ export interface AutomationFormDraft {
   maxFeeSol: string;
   groups: Record<ConditionSlot, AutomationConditionGroupDraft>;
 }
+import { ExecutionReserveLine, ExecutionBudgetPanel } from "./execution-budget";
+
 interface StrategyRecord {
   sourcePlanId?: string;
   id: string;
@@ -154,6 +156,8 @@ interface VaultPreparation {
     inputAmountAtomic: string;
     inputDecimals: number;
     inputSymbol: string;
+    executionBudgetLamports?: string;
+    executionBudgetId?: string;
     noExpiry: boolean;
     expiresAt?: string | null;
     permitsExit: boolean;
@@ -3083,6 +3087,27 @@ export function AutomationPanel({
                       )}
                     </div>
                   )}
+                {!strategy.sourcePlanId &&
+                  strategy.executionMode === "wallet" && (
+                    <ExecutionBudgetPanel
+                      scopeType="strategy"
+                      scopeId={strategy.id}
+                      accountId={state.ownerId}
+                      walletAddress={state.walletAddress}
+                      onUpdated={refresh}
+                      refundReady={
+                        !strategy.runtime.pendingIntent &&
+                        !strategy.runtime.exitRequested &&
+                        (["stopped", "expired"].includes(
+                          strategy.runtime.status,
+                        ) ||
+                          (strategy.runtime.status === "completed" &&
+                            (!strategy.definition.repeat ||
+                              strategy.runtime.cycle >=
+                                strategy.definition.repeat.maxCycles)))
+                      }
+                    />
+                  )}
                 <div className="automation-record-actions">
                   {strategy.runtime.status === "draft" && (
                     <Link
@@ -3401,6 +3426,11 @@ export function AutomationPanel({
               </dd>
             </div>
           </dl>
+          {setup.prepared.summary.operation === "initialize" && (
+            <ExecutionReserveLine
+              lamports={setup.prepared.summary.executionBudgetLamports}
+            />
+          )}
           <p className="automation-hint">
             {setup.prepared.summary.operation === "initialize"
               ? "Signing grants trading authority and transfers the displayed allocation. Saving a draft or signing in grants no spending permission."
@@ -3408,7 +3438,8 @@ export function AutomationPanel({
           </p>
           {setup.prepared.summary.operation === "initialize" && (
             <p className="automation-hint">
-              Network fees and account rent also require SOL.
+              The execution reserve is included in this approval. Your wallet
+              also shows the funding transaction’s network fee and account rent.
             </p>
           )}
           {automationVaultTransferDisplay(

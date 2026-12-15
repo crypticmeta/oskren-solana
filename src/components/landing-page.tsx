@@ -11,7 +11,7 @@ import { LandingRuleExample } from "./landing-rule-example";
 import { landingExamples } from "@/server/landing-examples";
 import "./landing-page.css";
 
-const DEMO_URL = "https://app.oskren.space/rules?mode=demo";
+const APP_URL = "https://app.oskren.space/rules";
 function Brand() {
   return (
     <span className="landing-brand">
@@ -27,10 +27,10 @@ function Brand() {
 }
 const workflow = [
   {
-    title: "Start in Demo",
+    title: "Connect your wallet",
     icon: Wallet,
     answer:
-      "Use live market prices and sample holdings to try your rule. No wallet or funds needed.",
+      "Use your Solana wallet to choose a trading allocation. Connecting alone gives no spending permission.",
   },
   {
     title: "Set your rule",
@@ -42,19 +42,19 @@ const workflow = [
     title: "Activate and step away",
     icon: Network,
     answer:
-      "In Live, approve your plan’s funding once. Oskren monitors its conditions and executes matching trades automatically. A trigger does not guarantee a fill.",
+      "Approve your allocation and a small refundable SOL execution reserve. Oskren monitors conditions and executes matching trades while you’re away.",
   },
 ];
 const questions = [
   {
-    question: "Can a Live rule trade without me?",
+    question: "Can a rule trade without me?",
     answer:
-      "Yes, after you approve its vault allocation. The visual and form editors use the same unattended execution engine. Live is currently a private pilot; a funded swap remains unverified. Existing wallet-approval plans retain their original approval flow.",
+      "Yes. Once funding is confirmed, the worker monitors conditions and executes within your plan’s limits, even with the app closed. The visual and form editors use the same execution engine.",
   },
   {
-    question: "What does Live beta mean?",
+    question: "What does execution cost?",
     answer:
-      "A complete funded user-wallet trade has not yet been verified. Use Demo to explore the flow before moving funds.",
+      "Activation includes a small SOL reserve for automated transactions. Actual network fees, including landed failed attempts, come from that reserve. Unused SOL is refundable after the plan ends and pending transactions settle.",
   },
   {
     question: "Which tokens can I trade?",
@@ -62,14 +62,14 @@ const questions = [
       "Start with JUP, BONK or WIF, or search supported Solana tokens. Buy uses USDC; Sell receives USDC. In the visual editor, a Buy budget is split equally across its selected tokens.",
   },
   {
-    question: "Can I practice without a wallet?",
+    question: "Who holds my funds?",
     answer:
-      "Yes. Demo uses live CoinGecko prices with sample or connected-wallet holdings and simulated trades. Estimates exclude fees, slippage, liquidity, routing, price impact and network costs.",
+      "Your trading allocation is in an owner-controlled strategy vault. Oskren holds the separate SOL execution reserve to pay transaction fees. You can stop trading, recover vault assets and request unused execution SOL back.",
   },
   {
     question: "Can I share a rule?",
     answer:
-      "Copy the settings or download a PNG. Links open in Demo for review; sharing never activates the rule.",
+      "Copy the settings or download a PNG. Shared links open an unactivated draft; funding always requires your wallet approval.",
   },
 ];
 export function LandingPage() {
@@ -86,7 +86,7 @@ export function LandingPage() {
         </a>
         <nav className="landing-nav" aria-label="Main navigation">
           <a href="#how-it-works">How it works</a>
-          <a href="#live-and-demo">Demo</a>
+          <a href="#activation">Activation</a>
           <a href="#questions">Questions</a>
         </nav>
         <div className="landing-header-actions">
@@ -148,31 +148,32 @@ export function LandingPage() {
         </section>
         <section
           className="landing-container landing-demo-section landing-section"
-          id="live-and-demo"
+          id="activation"
           aria-labelledby="landing-modes-title"
         >
           <div>
-            <h2 id="landing-modes-title">Start with a simulation.</h2>
+            <h2 id="landing-modes-title">Fund once. Let your rule run.</h2>
             <p className="landing-section-intro">
-              Live prices. Simulated trades.
+              Your rule keeps running while you’re away.
             </p>
-            <a className="landing-text-link" href={DEMO_URL}>
-              Open Demo
+            <a className="landing-text-link" href={APP_URL}>
+              Build a rule
               <ArrowRight size={21} aria-hidden="true" />
             </a>
           </div>
           <div className="landing-demo-explanation">
             <p>
-              Start with sample holdings or a connected-wallet snapshot. Watch
-              your rules use real market observations, with simulated outcomes.
+              Choose what to trade, set its conditions, then review the full
+              allocation and execution reserve before signing.
             </p>
             <p>
-              Each action follows its own conditions. Buy uses existing USDC,
-              not Sell proceeds.
+              Each action follows its own conditions. Buy uses existing USDC.
+              Execution costs are charged against your plan’s prepaid SOL
+              reserve.
             </p>
             <small>
-              Demo estimates exclude fees, slippage, routing, liquidity, price
-              impact and network costs.
+              Unused execution SOL is refundable. Routing, slippage and network
+              conditions can affect whether a trade fills.
             </small>
           </div>
         </section>
@@ -183,7 +184,7 @@ export function LandingPage() {
         >
           <div className="landing-section-heading">
             <h2 id="landing-questions-title">Common questions.</h2>
-            <p>Trading permissions, supported tokens and Demo limits.</p>
+            <p>Trading permissions, execution costs and fund recovery.</p>
           </div>
           <div className="landing-faq-list">
             {questions.map(({ question, answer }) => (
@@ -208,8 +209,8 @@ export function LandingPage() {
           aria-labelledby="landing-final-title"
         >
           <h2 id="landing-final-title">Build your next rule.</h2>
-          <a className="landing-cta" href={DEMO_URL}>
-            Try Demo
+          <a className="landing-cta" href={APP_URL}>
+            Build your rule
             <ArrowRight size={23} aria-hidden="true" />
           </a>
         </section>

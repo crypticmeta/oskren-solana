@@ -262,13 +262,14 @@ export async function automationCommand(owner: string, input: unknown) {
         );
       if (strategy.executionMode === "wallet") {
         // Custody-specific authorisation is checked by the execution adapter before arming.
-        const { requireAutomationAuthority } =
+        const { requireAutomationAuthority, requireStrategyExecutionBudget } =
           await import("./automation-execution");
         if (command.type === "arm") {
           const { requireAutomationFunding } =
             await import("./automation-execution");
           await requireAutomationFunding(owner, strategy, db);
         } else await requireAutomationAuthority(owner, strategy, db);
+        await requireStrategyExecutionBudget(db, owner, strategy.id);
       }
     }
     try {
@@ -280,9 +281,10 @@ export async function automationCommand(owner: string, input: unknown) {
             "This strategy has no acquired position to exit.",
           );
         if (strategy.executionMode === "wallet") {
-          const { requireAutomationAuthority } =
+          const { requireAutomationAuthority, requireStrategyExecutionBudget } =
             await import("./automation-execution");
           await requireAutomationAuthority(owner, strategy, db);
+          await requireStrategyExecutionBudget(db, owner, strategy.id);
         }
         runtime = {
           ...runtime,
@@ -559,7 +561,11 @@ export async function contextFor(
     maxObservationAgeSeconds: observationMaxAgeSeconds(),
   };
 }
-export async function automationTick(nowMs = Date.now(), limit = 100) {
+export async function automationTick(
+  nowMs = Date.now(),
+  limit = 100,
+  executionMode?: "wallet" | "paper",
+) {
   if (
     !Number.isFinite(nowMs) ||
     !Number.isInteger(limit) ||
@@ -568,16 +574,16 @@ export async function automationTick(nowMs = Date.now(), limit = 100) {
   )
     throw new Error("Invalid automation evaluation batch.");
   const selected = await pool.query(
-    `SELECT id,account_id FROM ${table("automation_strategies")} WHERE
+    `SELECT id,account_id FROM ${table("automation_strategies")} WHERE ($2::text IS NULL OR execution_mode=$2) AND (
       runtime->>'status' IN ('armed','running','paused')
       OR jsonb_typeof(runtime->'pendingIntent')='object'
       OR runtime->>'exitRequested'='true'
       OR (runtime->>'positionAtomic'<>'0' AND definition ? 'exit')
       OR (runtime->>'status'='completed' AND definition ? 'repeat'
         AND runtime->'cycle'<definition->'repeat'->'maxCycles'
-        AND runtime->>'spentAtomic'<>COALESCE(definition->>'lifetimeBudgetAtomic',''))
+        AND runtime->>'spentAtomic'<>COALESCE(definition->>'lifetimeBudgetAtomic','')))
       ORDER BY updated_at,id LIMIT $1`,
-    [limit],
+    [limit, executionMode ?? null],
   );
   let failed = 0;
   for (const row of selected.rows) {

@@ -25,10 +25,11 @@ function ruleLinks(html: string) {
 }
 
 describe("Portfolio introductory rule", () => {
-  it("offers the canonical sample rule before wallet connection in Demo", () => {
+  it("offers an illustrative draft without restoring the retired simulation experience", () => {
     const html = renderWelcome("paper");
-    expect(html).toContain("No wallet needed.");
-    expect(html).toContain("Try sample rule");
+    expect(html).not.toContain("No wallet needed.");
+    expect(html).not.toContain("Demo");
+    expect(html).toContain("Explore a rule");
     expect(html).not.toContain("Connect your wallet</button>");
     expect(html).toContain("Illustrative trigger price");
     expect(html).toContain("Independent actions");
@@ -37,9 +38,9 @@ describe("Portfolio introductory rule", () => {
     expect(html).toContain("At or above $200.00");
 
     const links = ruleLinks(html);
-    expect(links).toHaveLength(2);
+    expect(links).toHaveLength(1);
     for (const url of links) {
-      expect(url.searchParams.get("mode")).toBe("demo");
+      expect(url.searchParams.get("mode")).toBeNull();
       const template = decodeRuleTemplate(
         new URLSearchParams(url.hash.slice(1)).get("rule"),
       );
@@ -53,11 +54,11 @@ describe("Portfolio introductory rule", () => {
     const html = renderWelcome("wallet");
     expect(html).not.toContain("Try sample rule");
     expect(html).not.toContain("Connect your wallet</button>");
-    expect(html).toContain("approve real swaps");
+    expect(html).toContain("Approve funding once");
     expect(html).not.toContain('<button class="secondary"');
     const links = ruleLinks(html);
     expect(links).toHaveLength(1);
-    expect(links[0].searchParams.get("mode")).toBe("live");
+    expect(links[0].searchParams.get("mode")).toBeNull();
     expect(
       decodeRuleTemplate(
         new URLSearchParams(links[0].hash.slice(1)).get("rule"),

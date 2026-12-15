@@ -24,7 +24,7 @@ const pollMs = marketPollIntervalSeconds() * 1000;
 observationMaxAgeSeconds();
 async function main() {
   console.log(
-    "Strategy worker starting. Demo fills are simulated. Legacy wallet swaps await approval; authorised vault strategies execute through their delegated authority.",
+    "Strategy worker starting. Live wallet strategies use owner-funded execution budgets and authorised vault permissions.",
   );
   const heartbeat = setInterval(() => {
     void pool
@@ -60,8 +60,8 @@ async function main() {
           await publishMarketSnapshot(prices, marketError, refreshStartedAt);
         }
         // Evaluation reads the atomic shared snapshot, including quotes registered during a refresh.
-        await workerTick();
-        await automationTick();
+        await workerTick(undefined, undefined, true);
+        await automationTick(Date.now(), 100, "wallet");
         await processLiveOutbox(2);
         await processAutomationExecutions(2);
         await pool.query(

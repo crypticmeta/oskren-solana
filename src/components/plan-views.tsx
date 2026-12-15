@@ -37,6 +37,7 @@ import { money, number, quantity, time } from "@/client/format";
 import { RuleShareButton } from "./rule-share-button";
 import { LiveExecution } from "./live-execution";
 import { AssetMark } from "./portfolio-view";
+import { ExecutionBudgetPanel } from "./execution-budget";
 import "./plan-views.css";
 import "./trade-actions.css";
 
@@ -733,6 +734,18 @@ export function PlansView({
                           }
                         />
                       </div>
+                      {vault && (
+                        <ExecutionBudgetPanel
+                          scopeType="graph"
+                          scopeId={plan.id}
+                          accountId={state.ownerId}
+                          walletAddress={state.walletAddress}
+                          refundReady={
+                            !!group &&
+                            ["completed", "cancelled"].includes(group.status)
+                          }
+                        />
+                      )}
                     </div>
                   </RecordDetails>
                 </section>

@@ -117,7 +117,7 @@ export function Workspace({ view }: { view: View }) {
   const router = useRouter();
   const [modeSelection, setModeSelection] = useState<ModeSelection>({
     ownerId: null,
-    mode: "paper",
+    mode: "wallet",
     ready: false,
   });
   const executionMode = modeSelection.mode;
@@ -225,46 +225,9 @@ export function Workspace({ view }: { view: View }) {
   useEffect(() => {
     if (!isMobileDevice(navigator.userAgent, navigator.maxTouchPoints)) return;
     const target = new URL(window.location.href);
-    target.searchParams.set(
-      "mode",
-      executionMode === "wallet" ? "live" : "demo",
-    );
+    target.searchParams.delete("mode");
     setMobileWalletLinks(walletBrowserLinks(target.href));
   }, [view, executionMode]);
-  useEffect(() => {
-    const useDemoTemplate = () => {
-      if (state)
-        setModeSelection({
-          ownerId: state.ownerId,
-          mode: "paper",
-          ready: true,
-        });
-      try {
-        if (state)
-          sessionStorage.setItem(`oskren-mode:${state.ownerId}`, "paper");
-      } catch {
-        /* Demo still applies to this view. */
-      }
-    };
-    window.addEventListener("oskren:template-loaded", useDemoTemplate);
-    return () =>
-      window.removeEventListener("oskren:template-loaded", useDemoTemplate);
-  }, [state?.ownerId]);
-  async function chooseMode(mode: "paper" | "wallet") {
-    if (!state) return;
-    if (
-      mode === "wallet" &&
-      state?.market.mode !== "live" &&
-      !(await command({ type: "setMarketMode", mode: "live" }))
-    )
-      return;
-    setModeSelection({ ownerId: state.ownerId, mode, ready: true });
-    try {
-      if (state) sessionStorage.setItem(`oskren-mode:${state.ownerId}`, mode);
-    } catch {
-      /* The current mode still works. */
-    }
-  }
   const hasUnsettled = !!state?.plans.some((plan) =>
     ["active", "paused", "triggered", "partial", "failed"].includes(
       plan.status,
@@ -738,39 +701,6 @@ export function Workspace({ view }: { view: View }) {
             </div>
           </div>
           <div className="header-actions">
-            <div
-              className="execution-mode-switch"
-              role="group"
-              aria-label={view === "rules" ? "Mode for new rules" : "Plan mode"}
-              title={
-                view === "rules"
-                  ? "Existing plans retain their execution mode"
-                  : "Show Demo or Live plans separately"
-              }
-            >
-              <span className="execution-mode-label">
-                {view === "rules" ? "New rules" : "Mode"}
-              </span>
-              <button
-                type="button"
-                aria-pressed={executionMode === "paper"}
-                onClick={() => void chooseMode("paper")}
-                disabled={busy || !modeReady}
-              >
-                Demo
-              </button>
-              <button
-                type="button"
-                aria-pressed={executionMode === "wallet"}
-                className={
-                  executionMode === "wallet" ? "mode-live-selected" : ""
-                }
-                onClick={() => void chooseMode("wallet")}
-                disabled={busy || !modeReady}
-              >
-                Live
-              </button>
-            </div>
             <ThemeToggle />
             <button
               className="header-wallet"
@@ -1127,11 +1057,6 @@ export function Workspace({ view }: { view: View }) {
             }}
             onRefresh={() => void importWallet()}
             onDisconnect={() => void disconnectWallet()}
-            onDemo={() => {
-              closeWalletModal();
-              void chooseMode("paper");
-              router.push("/rules?mode=demo");
-            }}
             onRefreshWallets={() => {
               setWallets(detectWallets());
               setWalletDiscoveryReady(true);
@@ -1184,11 +1109,7 @@ export function Workspace({ view }: { view: View }) {
       )}
       {activation && state && (
         <Modal
-          title={
-            activation.executionMode === "wallet"
-              ? "Activate live monitoring"
-              : "Activate demo plan"
-          }
+          title="Activate live monitoring"
           error={error}
           onClose={() => setActivation(null)}
         >
@@ -1218,9 +1139,7 @@ export function Workspace({ view }: { view: View }) {
                     <ArrowDownLeft size={18} aria-hidden="true" /> Buy
                   </strong>
                   <p>
-                    {activation.executionMode === "wallet"
-                      ? "Request approval to spend"
-                      : "Simulate spending"}{" "}
+                    Request approval to spend{" "}
                     {usdcAmount(activation.budgetUsdc || "0")} USDC to buy{" "}
                     {state.baskets.find(
                       (basket) =>
@@ -1239,10 +1158,7 @@ export function Workspace({ view }: { view: View }) {
                     <ArrowUpRight size={18} aria-hidden="true" /> Sell
                   </strong>
                   <p>
-                    {activation.executionMode === "wallet"
-                      ? "Request approval to sell"
-                      : "Simulate selling"}{" "}
-                    {activation.sellBps / 100}% of{" "}
+                    Request approval to sell {activation.sellBps / 100}% of{" "}
                     {state.baskets.find(
                       (basket) => basket.id === activation.basketId,
                     )?.name || "the selected holdings"}{" "}
@@ -1313,10 +1229,9 @@ export function Workspace({ view }: { view: View }) {
             </>
           )}
           <p>
-            {activation.executionMode === "wallet"
-              ? "Activation starts monitoring. If triggered, review a fresh quote and approve each swap in your wallet. Funds move only after approval on Solana mainnet."
-              : "Demo trades are simulated. Your wallet funds stay untouched."}{" "}
-            Only one plan can use this portfolio at a time.
+            Activation starts monitoring. If triggered, review a fresh quote and
+            approve each swap in your wallet. Funds move only after approval on
+            Solana mainnet. Only one plan can use this portfolio at a time.
           </p>
           <div className="form-actions">
             <button
@@ -1339,11 +1254,7 @@ export function Workspace({ view }: { view: View }) {
                 }
               }}
             >
-              {busy
-                ? "Activating…"
-                : activation.executionMode === "wallet"
-                  ? "Activate live monitoring"
-                  : "Activate demo plan"}
+              {busy ? "Activating…" : "Activate live monitoring"}
             </button>
             <button className="secondary" onClick={() => setActivation(null)}>
               Keep as draft

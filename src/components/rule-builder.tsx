@@ -96,7 +96,13 @@ function readShared() {
 }
 function defaultFlow(): FlowGraph {
   const vertical = typeof window !== "undefined" && window.innerWidth <= 760;
-  const flow = templateToFlowGraph(INTRO_EXAMPLE);
+  const flow = templateToFlowGraph({
+    ...INTRO_EXAMPLE,
+    version: 3,
+    direction: "entry",
+    budgetUsdc: "10",
+    basket: INTRO_EXAMPLE.entryBasket,
+  });
   if (!vertical) return flow;
   return {
     ...flow,
@@ -207,7 +213,7 @@ function RuleBuilderEditor({
   state,
   command,
   busy,
-  executionMode = "paper",
+  executionMode = "wallet",
   newBasket,
   sourcePlan,
   sourceFlow,

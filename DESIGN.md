@@ -5,6 +5,14 @@ description: A clean SaaS workspace for composing and reviewing Solana trade rul
 
 # Oskren design system
 
+## Public Live activation and execution reserve — 15 December 2026
+
+This refinement is an Operate flow. Retain the existing palette, typography, orca, native controls and visual editor default. Remove the Demo switch and sample holdings from the public product. Guests can inspect real market data and compose drafts; wallet verification, funded allocations and explicit owner approval remain required.
+
+Activation reviews the trade allocation plus one small refundable SOL execution reserve for the whole logical plan. Show actual fees used, available credit and pending amounts in plan details. Top-up and refund reviews state the exact amount, network fee, recipient and finality. Execution reserves are service-held credits, separate from the user-controlled trading vault; disclose that custody plainly. Never show an unconfirmed deposit or refund as complete. Unknown outcomes retain their reservation.
+
+Public Live accepts any verified Solana wallet. Historical simulation data stays stored but is absent from public views, write APIs and production worker execution. Shared links open unactivated drafts. Preserve all ownership, confirmation, cancellation and recovery boundaries. These changes require deployment verification and a separately approved funded test; no filled-trade claim follows from a build or UI fixture.
+
 ## Activation and plan management — 15 December 2026
 
 Treat Activate as one recoverable operation: review the allocation and network costs, approve the owner transaction, confirm funding, then start server-side monitoring. A pending transaction or prepared review is never labelled active. Persist the request for the exact reviewed strategy revision so closing the tab after submission does not interrupt activation. Preserve explicit cancellation, recovery from an unknown transaction outcome, and access to deposited funds.

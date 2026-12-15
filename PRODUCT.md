@@ -8,7 +8,7 @@ web
 
 ## Users
 
-People building and monitoring entry and exit rules for Solana tokens. The main jobs are connecting market signals to explicit Buy/Sell actions, trying rules in Demo, and reviewing plans and outcomes.
+People building and monitoring entry and exit rules for Solana tokens. The main jobs are connecting market signals to explicit Buy/Sell actions, funding automatic execution, and reviewing plans and outcomes.
 
 ## Product Purpose
 
@@ -21,17 +21,17 @@ A public landing page introduces the product; the app contains Portfolio, Rules,
 ## Capabilities and Constraints
 
 - Preserve existing routes, graph editing, token search, saved-plan editing, activation, monitoring, retries, sharing and wallet flows.
-- Demo uses real CoinGecko observations and simulated execution. Sample holdings and imported wallet snapshots must stay clearly distinguished from real funds.
-- Live is experimental and a funded Jupiter swap remains unverified. Both editors support explicit vault activation through the same deployed execution engine. Historical wallet-approved graph plans retain their approval model and are never converted automatically. Login never grants trading permission.
+- Live wallet execution is the sole product mode. Public routes and the worker reject or exclude simulated work. Historical simulated records remain stored without appearing as live funds or granting authority.
+- Live is experimental and a funded Jupiter swap remains unverified. Both editors support explicit vault activation through the same execution engine. The public execution-budget revision is implemented in source; deployment is pending verification. Historical wallet-approved graph plans retain their approval model and are never converted automatically. Login never grants trading permission.
 - A new strategy chooses a single Buy, a single Sell, or optional DCA. Conditions control activation, installments, pause/resume, stop and separate position exits. Repetition is explicit and budgeted. Signal assets and trade targets are independent.
 - Accounts, strategies and history persist without scheduled expiry. Browser credentials rotate and can be revoked separately. Execution never depends on an open browser or cookie lifetime.
 - Missing or stale data blocks affected evaluations. Do not imply guaranteed fills or verified funded execution. The vault deployment is verified in docs/strategy-vault-mainnet-deployment-2026-12-15.md; the engineering review is not independent security certification.
 - Preserve light/dark themes, mobile navigation, accessibility, reduced motion and clear recovery states. The Visual editor is the default; Automations remains available. Changes save automatically, and activation always requires an explicit review. Workspace settings are removed.
 - Optional Automations setup uses Trade, Trigger and Review steps with preserved progress, optional naming and advanced controls disclosed on demand. Saved-strategy management belongs in Plans rather than beneath the setup form.
-- Both editors reuse the searchable token modal. Buy supports name, symbol and mint discovery with server-confirmed registration. Sell and DCA Sell offer only eligible positive available balances in the selected mode, with amounts shown; Demo balances must never appear as Live wallet funds.
-- Live automation activation is one durable operation: review, owner-signed funding, confirmed allocation/policy checks and automatic monitoring. Pending, failed or unsigned funding never appears as active. The worker completes an explicitly requested activation after browser closure, and cancellation preserves fund recovery without later auto-arming. Plans and their history are separated by immutable Demo/Live execution mode in storage queries and views.
+- Both editors reuse the searchable token modal. Buy supports name, symbol and mint discovery with server-confirmed registration. Sell and DCA Sell offer only eligible positive available balances in the verified wallet, with amounts shown.
+- Live automation activation is one durable operation: review, owner-signed funding, confirmed allocation/policy checks and automatic monitoring. Pending, failed or unsigned funding never appears as active. The worker completes an explicitly requested activation after browser closure, and cancellation preserves fund recovery without later auto-arming. Current views show wallet records only; historical mode identities remain immutable in storage.
 - New Live visual graphs freeze exact per-action allocations and preserve connected Buy/Sell conditions, including unknown/stale-data behaviour. Multiple targets can require several isolated vaults and funding transactions in one approval batch. Monitoring starts only after every allocation is confirmed and checked. Actions execute independently, not atomically, and sale proceeds do not fund another action's initial allocation. Funding does not guarantee that a market opportunity will be observed or a trade will fill.
-- Before preparing graph funding, the server checks that the operator's separate executor has at least 0.01 SOL for fees. Partial funding, uncertain submissions and rejected approvals stay recoverable; retry reconciles original requests rather than requesting duplicate deposits. Owner withdrawal and revocation remain available.
+- Activation bundles a default 0.001 SOL prepaid execution reserve with trading funds, once per logical plan. Any compatible verified wallet may participate. Actual finalized network fees, including landed failures, are charged against this service-held SOL credit; trading assets remain in the owner-controlled vault. Per-plan protected refundable balances, atomic reservations and owner/global spending limits prevent unmetered sponsorship. Low spendable credit blocks signing until topped up. Stop/complete the plan and resolve pending costs before refunding unused SOL, net of its reviewed network fee, to the original owner. Web never holds the executor key; worker-signed refunds use durable outboxes and admission before broadcast.
 - Canonical wrapped SOL uses SOL/Solana trading labels while preserving the actual mint and exact balances. Native fee funds and wrapped trading funds remain distinct; automatic native wrapping/unwrapping is outside the current execution implementation.
 - Public deployment and social posts require separate user authorization.
 
@@ -46,6 +46,6 @@ README.md and current source document the implemented mechanism and limitations.
 ## Product Principles
 
 - Show how a signal becomes a trade decision.
-- Keep market observations, simulated outcomes and wallet transactions distinct.
+- Keep market observations, previews, historical simulations and actual wallet transactions distinct.
 - Make plan state and the next available action clear.
 - Preserve explicit control over real funds.

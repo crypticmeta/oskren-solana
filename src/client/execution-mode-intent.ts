@@ -1,22 +1,12 @@
 export type ExecutionMode = "paper" | "wallet";
 
-/** Shared settings never grant Live intent; an explicit visit overrides storage. */
-export function resolveExecutionMode({
-  search,
-  hash,
-  stored,
-}: {
+/** Every public visit is Live; shared settings still require separate funding approval. */
+export function resolveExecutionMode(_intent: {
   search: string;
   hash: string;
   stored: string | null;
 }): ExecutionMode {
-  if (new URLSearchParams(hash.replace(/^#/, "")).has("rule")) return "paper";
-  const intent = new URLSearchParams(search).getAll("mode");
-  if (intent.length === 1) {
-    if (intent[0] === "demo") return "paper";
-    if (intent[0] === "live") return "wallet";
-  }
-  return stored === "wallet" ? "wallet" : "paper";
+  return "wallet";
 }
 
 /** Consume the visit intent so a later manual choice survives refresh. */

@@ -7,12 +7,12 @@ function decode(link: string) {
   const url = new URL(link);
   expect(url.origin).toBe("https://app.oskren.space");
   expect(url.pathname).toBe("/rules");
-  expect(url.search).toBe("?mode=demo");
+  expect(url.search).toBe("");
   return decodeRuleTemplate(new URLSearchParams(url.hash.slice(1)).get("rule"));
 }
 
 describe("landing example links", () => {
-  it("keeps legacy single-action examples Demo-only with their chosen exact values", () => {
+  it("opens single-action examples as unactivated drafts with their chosen exact values", () => {
     const examples = landingExamples();
     for (const [budget, link] of Object.entries(examples.entryLinks)) {
       expect(decode(link)).toMatchObject({

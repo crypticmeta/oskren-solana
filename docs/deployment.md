@@ -1,6 +1,6 @@
 # Self-hosting Oskren
 
-The hosted application is [app.oskren.space](https://app.oskren.space), with the landing page at [oskren.space](https://oskren.space). Hosting availability is separate from execution validation: **Live mode has not been tested end to end with a funded wallet.** Demo uses real CoinGecko prices and simulated purchases/sales.
+The hosted application is [app.oskren.space](https://app.oskren.space), with the landing page at [oskren.space](https://oskren.space). Hosting availability is separate from execution validation: **Live mode has not been tested end to end with a funded wallet.** This source revision exposes verified-wallet Live participation only; deployment verification of its public-access and execution-budget changes is pending. Historical Demo checks describe earlier releases.
 
 For development, follow the [README](../README.md). The repository does not contain hosted credentials, database backups or private release records. Publishing this repository does not deploy changes to the hosted app.
 
@@ -10,7 +10,7 @@ Persistent strategies and vault execution are documented in [unattended automati
 
 `compose.production.yml` separates PostgreSQL, migrations, the evaluator worker and the web application. The web container publishes only `127.0.0.1:3310`; the database is not published. An existing HTTPS reverse proxy must reach the web container through the configured Docker network. The application image runs as the unprivileged Node user.
 
-Requirements: Docker with Compose, an HTTPS hostname, a reverse proxy, a CoinGecko API key and a mainnet Solana RPC endpoint. Jupiter access must be available before attempting the implemented wallet-approved path. No application or infrastructure account is provisioned by these files.
+Requirements: Docker with Compose, an HTTPS hostname, a reverse proxy, a CoinGecko API key and a mainnet Solana RPC endpoint. Jupiter access must be available before attempting funded execution. No application or infrastructure account is provisioned by these files.
 
 ## Configuration
 
@@ -25,7 +25,16 @@ Edit `runtime.env` locally:
 - Set `DATABASE_URL` to `postgresql://oskren:<URL-encoded-password>@postgres:5432/oskren`, replacing the placeholder with the same database password, URL-encoded as necessary. These names match the production Compose service.
 - Set `APP_URL` to the exact public application origin, for example `https://app.example.com`. Wallet challenges, cookies and mutation-origin checks depend on it.
 - Configure server-side CoinGecko and RPC credentials; add `JUPITER_API_KEY` when required by your provider access. Never place them in `NEXT_PUBLIC_*` variables.
+- Public participation has no owner allowlist. The legacy `AUTOMATION_ALLOWED_OWNER_ADDRESSES` setting is ignored by this source revision; wallet verification, policy checks and execution-budget limits remain enforced. `AUTOMATION_ENABLED` remains the global switch.
 - Add `OSKREN_IMAGE=oskren:local` and `PROXY_NETWORK=oskren-proxy`, or use your own image tag and existing reverse-proxy network name. `PROXY_NETWORK` is required; the configuration contains no private hosting-network name.
+
+For the worker signing overlay, remove `AUTOMATION_EXECUTOR_KEYPAIR_FILE` from the shared `runtime.env` copied from the example. Put only that host-path setting in a separate protected `automation.env`, and retain both environment files and both Compose files for migration and app operations. For example:
+
+```bash
+docker compose --env-file runtime.env --env-file automation.env -f compose.production.yml -f compose.automation.yml up -d --no-deps worker web
+```
+
+The worker user must be able to read the protected file; web must receive neither its mount nor its key-file variable. Owner-approved plan activation funds the execution reserve described in [execution budgets and refunds](execution-budgets.md).
 
 Never commit `runtime.env` or paste its contents into an issue. Configure the reverse proxy for HTTPS and the same application origin. The included Oskren marketing links/metadata target the Oskren domains; adapt branding and marketing routing for a separate installation.
 
@@ -74,8 +83,8 @@ Back up the database privately and verify the backup can be read before applying
 
 A production installation needs its own backup retention, secret management, TLS renewal and availability monitoring. Keep database/admin interfaces private. Do not expose a development server as the production upstream.
 
-For the implemented quote, signature, submission and reconciliation contracts, see [wallet-approved execution](live-execution.md). Current verification limits are in [verification](verification/README.md).
+For the implemented quote, signature, submission and reconciliation contracts, see [vault automation](unattended-automation.md), [execution budgets](execution-budgets.md) and the [legacy per-swap approval contract](live-execution.md). Current verification limits are in [verification](verification/README.md).
 
 ## Verified hosted release
 
-The [15 December 2026 release record](production-release-2026-12-15.md) records the deployed mainnet program, compatible app/worker, preserved production state and unattended Demo check. Real funded Jupiter execution remains unverified. That installation uses both environment files and the worker-only signing overlay; retain those inputs for future service operations.
+The [15 December 2026 release record](production-release-2026-12-15.md) identifies each deployed source and its observed checks, including earlier simulated checks. It does not establish deployment of this pending public execution-budget revision. Real funded Jupiter execution remains unverified. That installation uses both environment files and the worker-only signing overlay; retain those inputs for future service operations.

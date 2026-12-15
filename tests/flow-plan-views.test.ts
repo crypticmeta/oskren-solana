@@ -181,17 +181,17 @@ describe("authoritative graph presentation", () => {
     expect(activity).toContain("Connected condition met");
     expect(activity).not.toContain("saved basket");
   });
-  it("presents the illustrative Solana/JUP/BONK rule as simulated Demo settings without activating it", () => {
+  it("presents illustrative Solana/JUP/BONK settings as an unactivated public draft", () => {
     const html = renderToStaticMarkup(
       createElement(LandingRuleExample, landingExamples()),
     );
     expect(html).not.toContain("Example trade action");
     expect(html).toContain("Illustrative rule");
-    expect(html).toContain("Edit Solana signal in Demo");
+    expect(html).toContain("Edit Solana signal");
     expect(html).toContain("Price ≥ $200");
     expect(html).toContain("when Solana is at or above 200 US dollars");
     expect(html).not.toContain("Bitcoin");
-    expect(html).toContain("Real market data. Simulated Demo trades.");
+    expect(html).toContain("Approve funding once. Actions run automatically.");
     expect(html).toContain('aria-label="Example Buy budget in USDC"');
     expect(html).toContain('aria-label="Example percentage of BONK to sell"');
     expect(html).toContain('<option value="50" selected="">50 USDC</option>');
@@ -199,7 +199,7 @@ describe("authoritative graph presentation", () => {
     expect(html).toContain("buy JUP with 50 USDC and sell 25% of BONK");
     expect(html).toContain("Actions run independently.");
     expect(html).toContain(
-      "Try Demo opens these settings without activating them.",
+      "Opening this draft loads these settings without activating them.",
     );
 
     const demoLinks = [...html.matchAll(/href="([^"]+)"/g)]
@@ -207,7 +207,7 @@ describe("authoritative graph presentation", () => {
       .filter((url) => url.hash.startsWith("#rule="));
     expect(demoLinks.length).toBeGreaterThan(0);
     for (const url of demoLinks) {
-      expect(url.searchParams.get("mode")).toBe("demo");
+      expect(url.searchParams.get("mode")).toBeNull();
       expect(
         decodeRuleTemplate(new URLSearchParams(url.hash.slice(1)).get("rule")),
       ).toMatchObject({
@@ -222,6 +222,6 @@ describe("authoritative graph presentation", () => {
     }
 
     const page = renderToStaticMarkup(createElement(LandingPage));
-    expect(page).toContain("Buy uses existing USDC, not Sell proceeds.");
+    expect(page).toContain("Buy uses existing USDC.");
   });
 });

@@ -39,7 +39,7 @@ function largeGraphBody() {
   }
   const flow = { version: 1, nodes, edges };
   expect(flowGraphSchema.safeParse(flow).success).toBe(true);
-  return { type: "createFlowPlan", flow, executionMode: "paper" };
+  return { type: "createFlowPlan", flow, executionMode: "wallet" };
 }
 function request(body: string, extraHeaders: Record<string, string> = {}) {
   return new Request("http://localhost/api/command", {

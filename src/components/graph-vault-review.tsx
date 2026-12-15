@@ -1,6 +1,7 @@
 "use client";
 import { ChevronDown, Info } from "lucide-react";
 import { Modal } from "./modal";
+import { ExecutionReserveLine } from "./execution-budget";
 import { graphVaultStatus, type useGraphVault } from "@/client/use-graph-vault";
 import { automationAmountLabel } from "./automation-panel";
 import { tradeAssetDisplay } from "@/client/asset-display";
@@ -109,6 +110,16 @@ export function GraphVaultReview({
           </section>
         );
       })}
+      <ExecutionReserveLine
+        lamports={transactions
+          .reduce(
+            (total, transaction) =>
+              total +
+              BigInt(transaction.summary.executionBudgetLamports || "0"),
+            0n,
+          )
+          .toString()}
+      />
       <details className="automation-advanced">
         <summary>
           Funding and permissions <ChevronDown size={17} aria-hidden="true" />

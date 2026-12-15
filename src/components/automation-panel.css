@@ -907,3 +907,20 @@
     padding: 16px 0;
   }
 }
+
+.execution-budget-panel {
+  border-top: 1px solid var(--border);
+  padding-top: 18px;
+  margin-top: 20px;
+  min-width: 0;
+}
+.execution-budget-panel > strong {
+  display: block;
+  margin-bottom: 12px;
+}
+.execution-budget-panel .automation-record-actions {
+  margin-top: 12px;
+}
+.execution-reserve-summary {
+  margin-block: 16px;
+}

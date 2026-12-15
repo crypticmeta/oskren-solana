@@ -187,6 +187,24 @@ async function fixture() {
     p.executionModel = "vault";
     p.vaultGroupId = groupId;
   });
+  const { ensureExecutionBudget, creditExecutionDeposit } =
+    await import("../src/server/execution-budget");
+  await lockedState(account, async (_state, db) => {
+    await ensureExecutionBudget(db, {
+      accountId: account,
+      scopeId: `graph:${plan.id}`,
+      ownerAddress: wallet,
+      executorAddress: wallet,
+    });
+    await creditExecutionDeposit(db, {
+      accountId: account,
+      scopeId: `graph:${plan.id}`,
+      ownerAddress: wallet,
+      executorAddress: wallet,
+      depositId: `fixture-${plan.id}`,
+      lamports: "1000000",
+    });
+  });
   return { account, plan, groupId, transactions, members };
 }
 const submit = (
@@ -418,6 +436,23 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect((await listGraphVaultGroups(f.account)).groups[0].status).toBe(
         "paused",
       );
+      await pool.query(
+        `UPDATE ${table("execution_budgets")} SET spent=60000 WHERE scope_id=$1`,
+        [`graph:${f.plan.id}`],
+      );
+      await expect(control(f, "resume")).rejects.toThrow("execution reserve");
+      const { creditExecutionDeposit } =
+        await import("../src/server/execution-budget");
+      await lockedState(f.account, async (_state, db) =>
+        creditExecutionDeposit(db, {
+          accountId: f.account,
+          scopeId: `graph:${f.plan.id}`,
+          ownerAddress: wallet,
+          executorAddress: wallet,
+          depositId: `topup-${f.plan.id}`,
+          lamports: "1000000",
+        }),
+      );
       await control(f, "resume");
       expect(
         (await listAutomations(f.account)).strategies.every(
@@ -543,7 +578,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       process.env.AUTOMATION_EXECUTOR_ADDRESS = wallet;
       try {
         boundary.fees = 0;
-        await expect(requireGraphExecutorReady()).rejects.toThrow("0.01 SOL");
+        await expect(requireGraphExecutorReady()).resolves.toBeUndefined();
         boundary.fees = 10000000;
         await expect(requireGraphExecutorReady()).resolves.toBeUndefined();
       } finally {

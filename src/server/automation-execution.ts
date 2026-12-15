@@ -57,6 +57,38 @@ import {
   type InitializeVaultInput,
 } from "./vault-protocol";
 
+import { DEFAULT_EXECUTION_BUDGET_LAMPORTS } from "../core/execution-budget";
+import {
+  ensureExecutionBudget,
+  executionBudgetTransfer,
+  creditExecutionDeposit,
+  requireExecutionBudget,
+  reserveExecutionFee,
+  bindExecutionFeeSignature,
+  settleExecutionFee,
+} from "./execution-budget";
+
+export async function executionBudgetScope(db: PoolClient, strategyId: string) {
+  const row = await db.query(
+    `SELECT source_plan_id FROM ${table("automation_strategies")} WHERE id=$1`,
+    [strategyId],
+  );
+  return row.rows[0]?.source_plan_id
+    ? `graph:${row.rows[0].source_plan_id}`
+    : `strategy:${strategyId}`;
+}
+export async function requireStrategyExecutionBudget(
+  db: PoolClient,
+  owner: string,
+  strategyId: string,
+) {
+  await requireExecutionBudget(
+    db,
+    owner,
+    await executionBudgetScope(db, strategyId),
+  );
+}
+
 function policyHash(strategy: StoredAutomation) {
   return createHash("sha256")
     .update(
@@ -447,6 +479,7 @@ async function activateConfirmedVault(
     return;
   }
   await requireAutomationFunding(owner, strategy, db);
+  await requireStrategyExecutionBudget(db, owner, strategy.id);
   const runtime = armAutomation(strategy.runtime);
   await db.query(
     `UPDATE ${table("automation_strategies")} SET runtime=$2,revision=revision+1,updated_at=now() WHERE id=$1`,
@@ -706,6 +739,12 @@ export async function vaultCommand(owner: string, input: unknown) {
       if (!details)
         throw new AppError(503, "Executor configuration is unavailable.");
       requireAllowedAutomationOwner(details.owner);
+      await ensureExecutionBudget(db, {
+        accountId: owner,
+        scopeId: await executionBudgetScope(db, strategy.id),
+        ownerAddress: identity.owner,
+        executorAddress: await executorAddress(),
+      });
       if (strategy.runtime.status !== "draft")
         throw new AppError(
           409,
@@ -749,6 +788,7 @@ export async function vaultCommand(owner: string, input: unknown) {
         };
       if (
         previous?.status === "ready" &&
+        previous.payload.executionBudget &&
         previous.payload.expiresAt > Date.now() &&
         previous.activation?.status !== "cancelled"
       ) {
@@ -876,6 +916,46 @@ export async function vaultCommand(owner: string, input: unknown) {
         );
       }
     }
+    let executionBudget:
+      | {
+          scopeId: string;
+          ownerAddress: string;
+          executorAddress: string;
+          lamports: string;
+        }
+      | undefined;
+    if (command.operation === "initialize") {
+      const scopeId = await executionBudgetScope(db, strategy.id);
+      const delegate = await executorAddress();
+      await ensureExecutionBudget(db, {
+        accountId: owner,
+        scopeId,
+        ownerAddress: identity.owner,
+        executorAddress: delegate,
+      });
+      let fundsBudget = true;
+      if (row.source_plan_id) {
+        const group = await db.query(
+          `SELECT members FROM ${table("graph_vault_groups")} WHERE account_id=$1 AND plan_id=$2`,
+          [owner, row.source_plan_id],
+        );
+        fundsBudget = group.rows[0]?.members?.[0]?.strategyId === strategy.id;
+      }
+      executionBudget = {
+        scopeId,
+        ownerAddress: identity.owner,
+        executorAddress: delegate,
+        lamports: fundsBudget ? DEFAULT_EXECUTION_BUDGET_LAMPORTS : "0",
+      };
+      if (fundsBudget)
+        instructions.push(
+          executionBudgetTransfer(
+            identity.owner,
+            delegate,
+            executionBudget.lamports,
+          ),
+        );
+    }
     const built = await unsignedVaultTransaction(identity.owner, instructions);
     const decoded = decodeSwapTransaction(
       built.transactionBase64,
@@ -885,6 +965,8 @@ export async function vaultCommand(owner: string, input: unknown) {
     const expiresAt = Date.now() + 60_000;
     const summary = {
       operation: command.operation,
+      executionBudgetId: executionBudget?.scopeId,
+      executionBudgetLamports: executionBudget?.lamports || "0",
       asset: identity.asset.symbol,
       inputAmountAtomic:
         details?.total.toString() || command.amountAtomic || "0",
@@ -909,6 +991,7 @@ export async function vaultCommand(owner: string, input: unknown) {
         owner,
         JSON.stringify({
           ...built,
+          executionBudget,
           transaction: undefined,
           owner: identity.owner,
           vaultAddress: identity.vaultAddress,
@@ -943,6 +1026,7 @@ type Execution = {
   nonce?: string;
   validUntilSlot?: number;
   programAddress?: string;
+  feeReservationId?: string;
 };
 async function broadcast(execution: Execution) {
   const result = await solanaRpc("sendTransaction", [
@@ -960,18 +1044,20 @@ async function broadcast(execution: Execution) {
       "Solana did not acknowledge the expected transaction signature.",
     );
 }
-async function chainOutcome(execution: Execution) {
+async function chainOutcome(execution: Execution, requireFinalized = false) {
   const status = await solanaRpc("getSignatureStatuses", [
     [execution.signature],
     { searchTransactionHistory: true },
   ]);
   const found = status?.value?.[0];
+  if (requireFinalized && found && found.confirmationStatus !== "finalized")
+    return { status: "outcome_unknown" as const, canBroadcast: false };
   if (found && ["confirmed", "finalized"].includes(found.confirmationStatus)) {
     const chain = await solanaRpc("getTransaction", [
       execution.signature,
       {
         encoding: "base64",
-        commitment: "confirmed",
+        commitment: requireFinalized ? "finalized" : "confirmed",
         maxSupportedTransactionVersion: 0,
       },
     ]);
@@ -1007,6 +1093,7 @@ async function chainOutcome(execution: Execution) {
           status: "failed" as const,
           canBroadcast: false,
           proof: { source: "confirmed-transaction", error: chain.meta.err },
+          chain,
         };
       if (found.err) throw new Error();
       return { status: "confirmed" as const, canBroadcast: false, chain };
@@ -1107,7 +1194,10 @@ async function dispatchVaultRequests(limit = 2, requestId?: string) {
     let status: string = "outcome_unknown";
     try {
       await assertAutomationNetwork();
-      const outcome = await chainOutcome(execution);
+      const outcome = await chainOutcome(
+        execution,
+        !!claimed.payload.executionBudget,
+      );
       status = outcome.status;
       if (
         outcome.canBroadcast &&
@@ -1122,7 +1212,7 @@ async function dispatchVaultRequests(limit = 2, requestId?: string) {
     } catch {
       /* Transport uncertainty retains the original signed outbox. */
     }
-    await transaction(async (db) => {
+    await lockedState(claimed.account_id, async (_state, db) => {
       const strategy = await db.query(
         `SELECT runtime FROM ${table("automation_strategies")} WHERE id=$1 AND account_id=$2 FOR UPDATE`,
         [claimed.strategy_id, claimed.account_id],
@@ -1134,6 +1224,18 @@ async function dispatchVaultRequests(limit = 2, requestId?: string) {
       if (!updated.rowCount || !["confirmed", "failed"].includes(status))
         return;
       const operation = claimed.payload.summary?.operation || "initialize";
+      const budget = claimed.payload.executionBudget;
+      if (
+        status === "confirmed" &&
+        operation === "initialize" &&
+        budget &&
+        BigInt(budget.lamports) > 0n
+      )
+        await creditExecutionDeposit(db, {
+          accountId: claimed.account_id,
+          ...budget,
+          depositId: execution.signature,
+        });
       if (
         status === "confirmed" &&
         operation !== "initialize" &&
@@ -1227,6 +1329,7 @@ async function prepareExecution(
         "Live execution is waiting for fresh trade-token and USDC observations.",
       );
   }
+  await requireStrategyExecutionBudget(db, owner, strategy.id);
   const authority = await requireAutomationAuthority(owner, strategy, db);
   const executor = await executorKeypair();
   if (executor.address !== authority.delegateAddress)
@@ -1328,13 +1431,22 @@ async function prepareExecution(
   ]);
   if (
     !Number.isSafeInteger(fee?.value) ||
-    fee.value < 0 ||
+    fee.value <= 0 ||
+    fee.value > 50_000 ||
     fee.value > (strategy.definition.execution?.maxFeeLamports ?? 1_000_000)
   )
     throw new AppError(
       409,
       "The network fee exceeds this strategy's authorised limit.",
     );
+  const feeReservationId = randomUUID();
+  await reserveExecutionFee(db, {
+    accountId: owner,
+    scopeId: await executionBudgetScope(db, strategy.id),
+    reservationId: feeReservationId,
+    maxFeeLamports: String(fee.value),
+    kind: "trade",
+  });
   const simulation = await solanaRpc("simulateTransaction", [
     built.transactionBase64,
     { encoding: "base64", sigVerify: false, commitment: "confirmed" },
@@ -1348,8 +1460,10 @@ async function prepareExecution(
   // Keep every remote validation unsigned; the caller persists the signed
   // outbox before any executable transaction bytes leave this process.
   const signed = signExecutorTransaction(built.transaction, executor);
+  await bindExecutionFeeSignature(db, feeReservationId, signed.signature);
   return {
     ...signed,
+    feeReservationId,
     lastValidBlockHeight: built.lastValidBlockHeight,
     sends: 0,
     inputMint,
@@ -1403,6 +1517,9 @@ export async function processAutomationExecutions(limit = 2) {
   if (!Number.isInteger(limit) || limit < 1 || limit > 100)
     throw new Error("Invalid automation execution batch.");
   await dispatchVaultRequests(limit);
+  await (
+    await import("./execution-budget-api")
+  ).processExecutionBudgetRequests(limit);
   await processPendingActivations(limit);
   await (await import("./graph-vault")).processGraphVaultGroups(limit);
   for (let index = 0; index < limit; index++) {
@@ -1478,6 +1595,10 @@ export async function processAutomationExecutions(limit = 2) {
             );
             return null;
           }
+          const graphStart = strategy.definition.start?.condition;
+          const graphHeld =
+            graphStart?.type === "flow_action" &&
+            evaluateAutomationPredicate(graphStart, context) !== "true";
           const unknownControls = unknownAutomationControls(
             strategy.definition,
             context,
@@ -1485,7 +1606,8 @@ export async function processAutomationExecutions(limit = 2) {
           );
           if (
             pending.reason !== "exit" &&
-            (unknownControls.length > 0 ||
+            (graphHeld ||
+              unknownControls.length > 0 ||
               (strategy.definition.runWhile &&
                 evaluateAutomationPredicate(
                   strategy.definition.runWhile,
@@ -1516,7 +1638,11 @@ export async function processAutomationExecutions(limit = 2) {
             `UPDATE ${table("automation_intents")} SET status='submitted',execution=$3,signed_attempts=signed_attempts+1,updated_at=now() WHERE id=$1 AND lease_token=$2 AND lease_until>now() AND status='queued' AND signed_attempts<3 RETURNING id`,
             [claimed.id, claimed.lease_token, JSON.stringify(value)],
           );
-          if (!saved.rowCount) return null;
+          if (!saved.rowCount)
+            throw new AppError(
+              409,
+              "The execution lease changed before persistence. No transaction was submitted.",
+            );
           await db.query(
             `INSERT INTO ${table("automation_execution_attempts")}(intent_id,signature,event_type,execution) VALUES($1,$2,'signed',$3) ON CONFLICT DO NOTHING`,
             [claimed.id, value.signature, JSON.stringify(value)],
@@ -1536,7 +1662,10 @@ export async function processAutomationExecutions(limit = 2) {
         }
       }
       await assertAutomationNetwork();
-      const outcome = await chainOutcome(execution);
+      const outcome = await chainOutcome(
+        execution,
+        !!execution.feeReservationId,
+      );
       if (outcome.status === "outcome_unknown") {
         if (
           outcome.canBroadcast &&
@@ -1583,6 +1712,23 @@ export async function processAutomationExecutions(limit = 2) {
               ),
             ],
           );
+          if (execution!.feeReservationId && outcome.chain?.meta) {
+            const actualFee = outcome.chain.meta.fee;
+            if (!Number.isSafeInteger(actualFee) || actualFee < 0)
+              throw new AppError(
+                502,
+                "Solana fee evidence is unavailable; execution reserve stays locked.",
+              );
+            await settleExecutionFee(db, {
+              reservationId: execution!.feeReservationId,
+              signature: execution!.signature,
+              actualFeeLamports: String(actualFee),
+              evidence: {
+                source: "verified-transaction",
+                signature: execution!.signature,
+              },
+            });
+          }
           const previous = rows.rows[0].runtime as AutomationRuntime;
           const canRetry =
             outcome.status === "failed" &&
@@ -1659,15 +1805,46 @@ export async function processAutomationExecutions(limit = 2) {
           `SELECT id FROM ${table("automation_strategies")} WHERE id=$1 AND account_id=$2 FOR UPDATE`,
           [claimed.strategy_id, claimed.account_id],
         );
+        const countsAsPreparationFailure =
+          !execution &&
+          !/execution reserve|execution budget|Add SOL|credit|spending limit|refund/i.test(
+            message,
+          );
+        const failedPreparation = countsAsPreparationFailure
+          ? await db.query(
+              `UPDATE ${table("automation_intents")} SET preparation_failures=preparation_failures+1 WHERE id=$1 AND lease_token=$2 RETURNING preparation_failures`,
+              [claimed.id, claimed.lease_token],
+            )
+          : null;
+        const failures = Number(
+          failedPreparation?.rows[0]?.preparation_failures || 0,
+        );
+        if (failures >= 5) {
+          const selected = await db.query(
+            `SELECT runtime FROM ${table("automation_strategies")} WHERE id=$1`,
+            [claimed.strategy_id],
+          );
+          const runtime = controlAutomation(
+            selected.rows[0].runtime as AutomationRuntime,
+            "pause",
+          );
+          runtime.pauseOrigin = "execution";
+          runtime.blockedReason =
+            "Repeated route preparation failures. Review the plan before resuming; no network fee was charged for these unsigned attempts.";
+          await db.query(
+            `UPDATE ${table("automation_strategies")} SET runtime=$2,updated_at=now() WHERE id=$1`,
+            [claimed.strategy_id, JSON.stringify(runtime)],
+          );
+        }
         const updated = await db.query(
-          `UPDATE ${table("automation_intents")} SET execution=COALESCE($3::jsonb,execution),lease_token=NULL,lease_until=NULL,next_attempt_at=now()+interval '30 seconds',updated_at=now() WHERE id=$1 AND lease_token=$2 AND status IN ('queued','submitted','outcome_unknown') RETURNING id`,
+          `UPDATE ${table("automation_intents")} SET execution=COALESCE($3::jsonb,execution),lease_token=NULL,lease_until=NULL,next_attempt_at=now()+make_interval(secs => LEAST(600,30*power(2,LEAST(preparation_failures,4)))::int),updated_at=now() WHERE id=$1 AND lease_token=$2 AND status IN ('queued','submitted','outcome_unknown') RETURNING id`,
           [
             claimed.id,
             claimed.lease_token,
             execution ? JSON.stringify(execution) : null,
           ],
         );
-        if (updated.rowCount)
+        if (updated.rowCount && failures < 5)
           await db.query(
             `UPDATE ${table("automation_strategies")} SET runtime=jsonb_set(runtime,'{blockedReason}',to_jsonb($2::text)),updated_at=now() WHERE id=$1`,
             [claimed.strategy_id, message],

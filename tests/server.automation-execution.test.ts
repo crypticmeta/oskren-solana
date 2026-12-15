@@ -36,7 +36,7 @@ const executorWallet = bs58.encode(executorKeys.publicKey);
 const program = bs58.encode(nacl.sign.keyPair().publicKey);
 process.env.AUTOMATION_VAULT_PROGRAM_ID = program;
 const { pool, migrate, table } = await import("../src/server/db");
-const { getSession } = await import("../src/server/session");
+const { getSession, lockedState } = await import("../src/server/session");
 const { walletChallenge, verifyWallet } = await import("../src/server/wallet");
 const { automationCommand, listAutomations, automationTick } =
   await import("../src/server/automation");
@@ -75,6 +75,8 @@ let finalHeight = 1000;
 let finalSlot = 1000;
 let blockhashMarker = 42;
 let mode: "unknown" | "confirmed" | "mismatch" = "unknown";
+let finalizedReceipt = true;
+let onChainFailure = false;
 let deliveries: string[] = [];
 let transactions = new Map<string, string>();
 let takeover: (() => Promise<void>) | null = null;
@@ -101,6 +103,24 @@ function signature(base64: string) {
   const tx = getTransactionDecoder().decode(Buffer.from(base64, "base64"));
   return bs58.encode(new Uint8Array(Object.values(tx.signatures)[0]!));
 }
+async function creditRecovered(account: string, strategy: { id: string }) {
+  const { ensureExecutionBudget, creditExecutionDeposit } =
+    await import("../src/server/execution-budget");
+  await lockedState(account, async (_state, db) => {
+    const p = {
+      accountId: account,
+      scopeId: `strategy:${strategy.id}`,
+      ownerAddress: ownerWallet,
+      executorAddress: executorWallet,
+    };
+    await ensureExecutionBudget(db, p);
+    await creditExecutionDeposit(db, {
+      ...p,
+      depositId: `recovery-${strategy.id}`,
+      lamports: "1000000",
+    });
+  });
+}
 async function fresh(price = "1") {
   now = Date.now();
   const prices = Object.fromEntries(
@@ -119,7 +139,8 @@ function chainBalances() {
     uiTokenAmount: { amount, decimals: 6 },
   });
   return {
-    err: null,
+    err: onChainFailure ? { InstructionError: [0, "Custom"] } : null,
+    fee: 5000,
     preTokenBalances: [row(USDC_MINT, "100000000"), row(targetMint, "0")],
     postTokenBalances: [
       row(USDC_MINT, "90000000"),
@@ -290,7 +311,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       simulations = [];
       historicalVaults = new Map();
       await pool.query(
-        `TRUNCATE ${table("automation_vault_requests")},${table("automation_events")},${table("automation_intents")},${table("automation_strategies")},${table("wallet_accounts")} RESTART IDENTITY CASCADE`,
+        `TRUNCATE ${table("execution_budgets")},${table("automation_vault_requests")},${table("automation_events")},${table("automation_intents")},${table("automation_strategies")},${table("wallet_accounts")} RESTART IDENTITY CASCADE`,
       );
       vi.stubGlobal(
         "fetch",
@@ -320,6 +341,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
           const body = JSON.parse(String(init?.body));
           let result: unknown;
           switch (body.method) {
+            case "getMinimumBalanceForRentExemption":
+              result = 890880;
+              break;
             case "getBalance":
               result = { value: executorFeeBalance };
               break;
@@ -414,7 +438,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
                 value: [
                   mode === "unknown"
                     ? null
-                    : { confirmationStatus: "confirmed", err: null },
+                    : {
+                        confirmationStatus: finalizedReceipt
+                          ? "finalized"
+                          : "confirmed",
+                        err: null,
+                      },
                 ],
               };
               break;
@@ -504,7 +533,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(broadcasts).toBe(1);
     });
 
-    it("checks the executor fee reserve before owner funding and preserves recovery with an empty reserve", async () => {
+    it("includes owner-paid execution reserve even when the executor starts empty and preserves recovery", async () => {
       const { account, strategy } = await create();
       executorFeeBalance = 0;
       await expect(
@@ -513,7 +542,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           id: strategy.id,
           operation: "initialize",
         }),
-      ).rejects.toThrow("0.01 SOL");
+      ).resolves.toHaveProperty("summary.executionBudgetLamports", "1000000");
       expect(
         (
           await pool.query(
@@ -521,7 +550,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
             [strategy.id],
           )
         ).rows,
-      ).toHaveLength(0);
+      ).toHaveLength(1);
       executorFeeBalance = 10000000;
       await expect(
         vaultCommand(account, {
@@ -562,6 +591,13 @@ describe.skipIf(!process.env.DATABASE_URL)(
         await processAutomationExecutions(1);
 
         expect(signing).not.toHaveBeenCalled();
+        const { listExecutionBudgets } =
+          await import("../src/server/execution-budget");
+        expect((await listExecutionBudgets(account)).budgets[0]).toMatchObject({
+          reservedLamports: "0",
+          spentLamports: "0",
+          availableLamports: "1000000",
+        });
         expect(deliveries).toHaveLength(sentBefore);
         const stored = await pool.query(
           `SELECT execution,signed_attempts FROM ${table("automation_intents")} WHERE strategy_id=$1`,
@@ -573,6 +609,26 @@ describe.skipIf(!process.env.DATABASE_URL)(
         });
       },
     );
+
+    it("bounds repeated unsigned route failures without charging gas", async () => {
+      const { account, strategy } = await create();
+      await authorise(account, strategy);
+      validationFailure = "simulation";
+      const signing = vi.spyOn(vaultTransport, "signExecutorTransaction");
+      for (let i = 0; i < 6; i++) {
+        await due();
+        await processAutomationExecutions(1);
+      }
+      const list = await listAutomations(account);
+      expect(list.strategies[0].runtime.status).toBe("paused");
+      expect(signing).not.toHaveBeenCalled();
+      const { listExecutionBudgets } =
+        await import("../src/server/execution-budget");
+      expect((await listExecutionBudgets(account)).budgets[0]).toMatchObject({
+        reservedLamports: "0",
+        spentLamports: "0",
+      });
+    });
 
     async function pendingActivation() {
       const { account, strategy } = await create();
@@ -631,7 +687,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(new Set(deliveries).size).toBe(1);
     });
     it("recovers a confirmed but unarmed request after a worker crash gap", async () => {
-      const { account, prepared } = await pendingActivation();
+      const { account, strategy, prepared } = await pendingActivation();
+      await creditRecovered(account, strategy);
       vaultPresent = true;
       await pool.query(
         `UPDATE ${table("automation_vault_requests")} SET status='confirmed' WHERE id=$1`,
@@ -800,6 +857,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
     it("recovers an initialized funded vault without another funding transaction", async () => {
       const { account, strategy } = await create();
+      await creditRecovered(account, strategy);
       vaultPresent = true;
       await expect(
         vaultCommand(account, {
@@ -835,6 +893,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
     });
     it("checks the full allocation for initial arm but permits resuming after spending", async () => {
       const { account, strategy } = await create();
+      await creditRecovered(account, strategy);
       vaultPresent = true;
       vaultBalance = "0";
       await expect(
@@ -883,21 +942,21 @@ describe.skipIf(!process.env.DATABASE_URL)(
       ).toBe("draft");
     });
 
-    it("restricts new permissions and signing to pilot owners without blocking revocation", async () => {
+    it("allows verified funded owners without the obsolete pilot allowlist and preserves revocation", async () => {
       const { account, strategy } = await create();
       process.env.AUTOMATION_ALLOWED_OWNER_ADDRESSES = executorWallet;
       await expect(
         vaultCommand(account, { type: "prepare", id: strategy.id }),
-      ).rejects.toMatchObject({ status: 403 });
+      ).resolves.toHaveProperty("transactionBase64");
       process.env.AUTOMATION_ALLOWED_OWNER_ADDRESSES = ownerWallet;
       await authorise(account, strategy);
       const sentBefore = deliveries.length;
       process.env.AUTOMATION_ALLOWED_OWNER_ADDRESSES = executorWallet;
       await processAutomationExecutions(1);
-      expect(deliveries).toHaveLength(sentBefore);
+      expect(deliveries).toHaveLength(sentBefore + 1);
       const held = await listAutomations(account);
-      expect(held.intents[0].status).toBe("queued");
-      expect(held.strategies[0].runtime.blockedReason).toContain(
+      expect(held.intents[0].status).toBe("outcome_unknown");
+      expect(held.strategies[0].runtime.blockedReason || "").not.toContain(
         "private Live test",
       );
       await expect(
@@ -1012,6 +1071,83 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(list.intents).toHaveLength(1);
       expect(list.strategies[0].runtime.spentAtomic).toBe("0");
     });
+
+    it("credits bundled execution SOL only after finalized funding and never twice", async () => {
+      const { account, strategy } = await create();
+      const prepared = (await vaultCommand(account, {
+        type: "prepare",
+        id: strategy.id,
+      })) as {
+        requestId: string;
+        transactionBase64: string;
+        summary: { executionBudgetLamports: string };
+      };
+      expect(prepared.summary.executionBudgetLamports).toBe("1000000");
+      await vaultCommand(account, {
+        type: "submit",
+        id: strategy.id,
+        requestId: prepared.requestId,
+        signedTransaction: sign(prepared.transactionBase64),
+      });
+      const { listExecutionBudgets } =
+        await import("../src/server/execution-budget");
+      expect(
+        (await listExecutionBudgets(account)).budgets[0].depositedLamports,
+      ).toBe("0");
+      mode = "confirmed";
+      finalizedReceipt = false;
+      vaultPresent = true;
+      try {
+        await pool.query(
+          `UPDATE ${table("automation_vault_requests")} SET next_attempt_at=now() WHERE strategy_id=$1`,
+          [strategy.id],
+        );
+        await due();
+        await processAutomationExecutions(1);
+        expect(
+          (await listExecutionBudgets(account)).budgets[0].depositedLamports,
+        ).toBe("0");
+      } finally {
+        finalizedReceipt = true;
+      }
+      await pool.query(
+        `UPDATE ${table("automation_vault_requests")} SET next_attempt_at=now() WHERE strategy_id=$1`,
+        [strategy.id],
+      );
+      await due();
+      await processAutomationExecutions(1);
+      await processAutomationExecutions(1);
+      expect(
+        (await listExecutionBudgets(account)).budgets[0].depositedLamports,
+      ).toBe("1000000");
+    });
+    it.each([false, true])(
+      "reserves each attempt and charges actual landed gas including failure=%s",
+      async (failed) => {
+        const { account, strategy } = await create();
+        await authorise(account, strategy);
+        await processAutomationExecutions(1);
+        const { listExecutionBudgets } =
+          await import("../src/server/execution-budget");
+        expect((await listExecutionBudgets(account)).budgets[0]).toMatchObject({
+          spentLamports: "0",
+          reservedLamports: "5000",
+          availableLamports: "995000",
+        });
+        onChainFailure = failed;
+        mode = "confirmed";
+        try {
+          await due();
+          await processAutomationExecutions(1);
+          await processAutomationExecutions(1);
+        } finally {
+          onChainFailure = false;
+        }
+        expect((await listExecutionBudgets(account)).budgets[0]).toMatchObject({
+          spentLamports: "5000",
+        });
+      },
+    );
 
     it("retains unknown expired attempts when the finalized nonce advanced, then recovers the original fill", async () => {
       const { account, strategy } = await create();

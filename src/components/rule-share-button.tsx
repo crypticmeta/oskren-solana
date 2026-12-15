@@ -178,9 +178,7 @@ export function RuleShareButton({
                   : "Download image"}
             </button>
           </div>
-          <p className="field-help">
-            Shares settings. Opens in Demo for review.
-          </p>
+          <p className="field-help">Shares settings as an unactivated draft.</p>
           {copied && (
             <span className="sr-only" role="status">
               Rule template link copied

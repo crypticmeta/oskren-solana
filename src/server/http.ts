@@ -2,6 +2,7 @@ import { ZodError } from "zod";
 import { AppError } from "./errors";
 import { getSession, type SessionContext } from "./session";
 import { canonicalOrigin } from "./config";
+import { publicLiveResponse } from "./public-live";
 
 const requests = new Map<string, { start: number; count: number }>();
 export function checkOrigin(request: Request) {
@@ -72,7 +73,7 @@ export async function withSession(
       for (const [k, v] of requests)
         if (now - v.start > 60000) requests.delete(k);
     session = await getSession(request);
-    return json(await fn(session), 200, session);
+    return json(publicLiveResponse(await fn(session)), 200, session);
   } catch (error) {
     if (error instanceof AppError)
       return json({ error: error.message }, error.status, session);
