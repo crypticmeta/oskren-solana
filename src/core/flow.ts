@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ASSETS, isAssetId, getAsset } from "./registry";
 import { positiveDecimalSchema, entryBudgetSchema } from "./validation";
-import { money, usdcAmount } from "./money";
+import { exactPrice, usdcAmount } from "./money";
 import { evaluateCondition, MAX_OBSERVATION_AGE_SECONDS } from "./engine";
 import type { Asset, EvaluationResult, Prices } from "./types";
 
@@ -363,7 +363,7 @@ export function flowRuleLabel(
     if (node.type === "signal")
       text = getAsset(node.assetId, catalog)?.symbol || "Asset";
     else if (node.type === "condition")
-      text = `${parents[0] ? expression(parents[0]) : "Asset"} ${node.operator === "lte" ? "≤" : "≥"} ${positiveDecimalSchema.safeParse(node.threshold).success ? money(node.threshold, true) : "your price"}`;
+      text = `${parents[0] ? expression(parents[0]) : "Asset"} ${node.operator === "lte" ? "≤" : "≥"} ${positiveDecimalSchema.safeParse(node.threshold).success ? exactPrice(node.threshold) : "your price"}`;
     else if (node.type === "not")
       text = `NOT (${parents[0] ? expression(parents[0]) : "condition"})`;
     else if (node.type === "and" || node.type === "or")

@@ -20,6 +20,15 @@ describe("combined rule description", () => {
       "BTC ≤ $95,000.00 → Buy Buy tokens with 123.456789 USDC AND Sell 50% of Sell tokens → USDC",
     );
   });
+  it("describes the exact threshold used by execution", () => {
+    for (const threshold of ["10.004", "0.000000000000000001"]) {
+      const text = ruleLabel(
+        { signalId: "bitcoin", operator: "gte", threshold, sellBps: 2500 },
+        "Holdings",
+      );
+      expect(text).toContain(`≥ $${threshold}`);
+    }
+  });
   it("keeps unfinished editor values readable without inventing a budget or target", () => {
     expect(
       ruleLabel(

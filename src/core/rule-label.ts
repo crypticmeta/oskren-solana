@@ -1,4 +1,4 @@
-import { money, usdcAmount } from "./money";
+import { exactPrice, usdcAmount } from "./money";
 import { ASSETS, getAsset } from "./registry";
 import { positiveDecimalSchema } from "./validation";
 import type { Asset, Condition } from "./types";
@@ -17,7 +17,7 @@ export function ruleLabel(
   const signal = getAsset(rule.signalId, catalog)?.symbol || "Asset";
   const comparison = rule.operator === "lte" ? "≤" : "≥";
   const price = positiveDecimalSchema.safeParse(rule.threshold).success
-    ? money(rule.threshold, true)
+    ? exactPrice(rule.threshold)
     : "your price";
   if (rule.direction === "entry" || rule.direction === "both") {
     const budget = positiveDecimalSchema.safeParse(rule.budgetUsdc).success

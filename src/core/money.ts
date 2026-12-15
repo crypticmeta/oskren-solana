@@ -58,6 +58,18 @@ export function money(value: Value, small = false): string {
   return text.startsWith("-") ? `-$${text.slice(1)}` : `$${text}`;
 }
 
+/** User-set trigger prices are rules, so never round them like market quotes. */
+export function exactPrice(value: string): string {
+  const input = value.trim();
+  if (input.length > 1000 || !/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(input))
+    return "—";
+  const parsed = parse(input);
+  if (!parsed) return "—";
+  const decimals = Math.max(2, input.split(".")[1]?.length ?? 0);
+  const text = grouped(fixed(parsed, decimals));
+  return text.startsWith("-") ? `-$${text.slice(1)}` : `$${text}`;
+}
+
 /** Quantities preserve large integers and distinguish tiny holdings from zero. */
 export function formatDecimalNumber(
   value: string | number,

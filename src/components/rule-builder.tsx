@@ -22,6 +22,7 @@ import {
   type FlowNode,
 } from "@/core/flow";
 import { entryBudgetSchema, positiveDecimalSchema } from "@/core/validation";
+import { exactPrice } from "@/core/money";
 import { INTRO_EXAMPLE } from "@/core/intro-example";
 import type { Command } from "@/client/use-workspace";
 import type { TokenSearchResult } from "@/client/token-search-types";
@@ -586,7 +587,7 @@ function RuleBuilderEditor({
             item.type === "signal"
               ? asset?.name || "Choose a token"
               : item.type === "condition"
-                ? `${symbol || "Price"} ${item.operator === "lte" ? "≤" : "≥"} ${positiveDecimalSchema.safeParse(item.threshold).success ? money(item.threshold, true) : "Set price"}`
+                ? `${symbol || "Price"} ${item.operator === "lte" ? "≤" : "≥"} ${positiveDecimalSchema.safeParse(item.threshold).success ? exactPrice(item.threshold) : "Set price"}`
                 : item.type === "buy" || item.type === "sell"
                   ? `${item.type === "sell" ? `${item.sellBps / 100}% of ` : ""}${compactNames(item.assetIds, state) || "Choose a token"}`
                   : item.type === "and"

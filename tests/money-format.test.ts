@@ -1,9 +1,23 @@
 import { describe, expect, it } from "vitest";
 import Decimal from "decimal.js";
-import { editablePrice, money, usdcAmount } from "../src/core/money";
+import {
+  editablePrice,
+  exactPrice,
+  money,
+  usdcAmount,
+} from "../src/core/money";
 import { number, quantity } from "../src/client/format";
 
 describe("decimal display rounding", () => {
+  it("keeps user-set trigger prices exact instead of rounding them as market quotes", () => {
+    expect(exactPrice("10.004")).toBe("$10.004");
+    expect(exactPrice("0.000000000000000001")).toBe("$0.000000000000000001");
+    expect(exactPrice("9007199254740993.0010")).toBe(
+      "$9,007,199,254,740,993.0010",
+    );
+    expect(exactPrice("95000")).toBe("$95,000.00");
+    expect(exactPrice("0.")).toBe("—");
+  });
   it("rounds USD half cents exactly and suppresses negative zero", () => {
     expect(money("1.005")).toBe("$1.01");
     expect(money("2.675")).toBe("$2.68");

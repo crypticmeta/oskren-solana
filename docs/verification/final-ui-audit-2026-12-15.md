@@ -24,6 +24,8 @@ Condition-test inputs changed the visible simulated results. Reduced-motion emul
 
 The rounding pass verified a plain two-decimal current-price input and preserved a manually entered six-decimal threshold. Unit tests cover half-cent rounding, negative zero, tiny positive/negative values, integers beyond JavaScript safe precision, exact USDC fractions and eighteen-decimal allocation reviews.
 
+A follow-up source check found that condition summaries still rounded exact user thresholds like market quotes. Visual node summaries and graph/legacy rule descriptions now use a shared exact-price label: `10.004` stays `$10.004`, and eighteen-decimal trigger prices retain every digit. Market quotes keep their readable adaptive rounding. Nineteen focused formatter, rule-label and graph-presentation tests passed after this change. A focused browser check confirmed that typing `10.004` preserves `$10.004` in the visual node, generated rule description and activation review. This was not an additional full responsive sweep.
+
 The final browser tab had no application console errors. Earlier extension-injection collisions and one local-origin mismatch were isolated from site behavior; the correct configured localhost origin was used for persistence checks. The local dev server was restarted during the audit after a SIGTERM; no application exception was reported. Browser automation timeouts were recovered with a fresh tab, and temporary viewport/network/media overrides were restored.
 
 ## Checks and limits
