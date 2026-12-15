@@ -6,7 +6,7 @@ Build a flow that watches a market signal, checks your conditions, and buys or s
 
 [Open the app](https://app.oskren.space) · [Website](https://oskren.space) · [Source](https://github.com/crypticmeta/oskren-solana) · [Build updates](https://x.com/oskrendotspace)
 
-> **Current status:** The app, persistent worker and Solana mainnet vault program are deployed. Demo uses real CoinGecko observations and simulated trades; an unattended Demo buy-once execution has been verified. **Live access is restricted to a private owner pilot; no funded Jupiter swap has been verified.** The funded test is paused while automation setup is simplified. Start with Demo. [Deployment and verification record](docs/production-release-2026-12-15.md).
+> **Current status:** The app, persistent worker and Solana mainnet vault program are deployed. Demo uses real CoinGecko observations and simulated trades; an unattended Demo buy-once execution has been verified. **Live access is restricted to a private owner pilot; no funded Jupiter swap has been verified.** The funded test is paused for UI review. Start with Demo. [Deployment and verification record](docs/production-release-2026-12-15.md).
 
 The visual editor is the default rule-building surface. It connects independent signals, conditions and Buy/Sell actions. The optional Automations editor walks through **Trade → Trigger → Review** for persistent single trades or DCA. Lifecycle controls and execution overrides are optional. Live vault strategies require an explicitly authorised allocation; connecting a wallet grants no spending permission. Read [unattended automation](docs/unattended-automation.md) for operation and recovery.
 
@@ -46,6 +46,8 @@ Each action follows only its connected conditions and triggers once. One branch 
 Demo fills use observed token/USD and USDC/USD prices, rounded to token atomic units. They **exclude routing, liquidity constraints, fees, slippage, price impact and network costs**. They are not executable quotes or predictions of real trading performance. Missing or stale prices block the affected evaluation or fill rather than being replaced with invented prices.
 
 For a persistent Demo instead, open [Rules → Automations](https://app.oskren.space/rules?surface=actions). In **Trade**, choose Buy once, Sell once or DCA and enter the token and amount. In **Trigger**, choose whether to start after activation or wait for conditions. **Review** shows the exact allocation, trigger and limits before activation. A name is optional. Back and Edit preserve your entries; valid changes save automatically. Inspect saved strategies and outcomes in Plans and Activity. The worker continues while the browser is closed. DCA is optional and adds an installment size, interval and budget.
+
+Both editors use the same searchable token modal. **Buy** searches by name, symbol or full mint; newly discovered tokens are registered and validated on the server before selection. **Sell**, including DCA Sell, shows only eligible holdings with a positive available balance and displays the available amount. Reservations reduce that amount. Demo uses its simulated portfolio; Live requires the matching wallet snapshot. Frozen or otherwise restricted assets stay unavailable.
 
 [Public mobile automation setup](docs/screenshots/automation-setup.jpg) · [Setup and release verification](docs/verification/automation-stepper-2026-12-15.md)
 

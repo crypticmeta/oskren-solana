@@ -22,6 +22,7 @@ import {
   type FlowNode,
 } from "@/core/flow";
 import { entryBudgetSchema, positiveDecimalSchema } from "@/core/validation";
+import { availableTradeBalances } from "@/client/trade-balances";
 import { exactPrice } from "@/core/money";
 import { INTRO_EXAMPLE } from "@/core/intro-example";
 import type { Command } from "@/client/use-workspace";
@@ -555,6 +556,7 @@ function RuleBuilderEditor({
     () => flowToRuleTemplate(flow, state.assets),
     [flow, state.assets],
   );
+  const sellBalances = availableTradeBalances(state, editorMode);
   const walletBalances =
     state.walletAddress &&
     state.walletImport?.status === "ready" &&
@@ -663,6 +665,11 @@ function RuleBuilderEditor({
       ((target.type === "buy" || target.type === "sell") && !resolved.canSell)
     )
       throw new Error("This token is available as a signal only.");
+    if (
+      target.type === "sell" &&
+      !availableTradeBalances(selectedState, editorMode)[assetId]
+    )
+      throw new Error("This token has no available balance to sell.");
     if (target.type === "signal")
       selectSignal(assetId, target.id, selectedState);
     else if (target.type === "buy" || target.type === "sell")
@@ -1296,7 +1303,13 @@ function RuleBuilderEditor({
                   purpose={node.type}
                   assets={state.assets}
                   prices={state.prices}
-                  walletBalances={walletBalances}
+                  walletBalances={
+                    node.type === "sell" ? sellBalances : walletBalances
+                  }
+                  holdingsOnly={node.type === "sell"}
+                  balanceContext={
+                    editorMode === "paper" ? "Demo" : "Wallet snapshot"
+                  }
                   onChange={selectToken}
                 />
                 {!!state.baskets.length && (

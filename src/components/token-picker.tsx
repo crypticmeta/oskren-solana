@@ -15,6 +15,9 @@ import "./token-picker.css";
 
 export interface TokenPickerProps {
   label: string;
+  triggerId?: string;
+  holdingsOnly?: boolean;
+  balanceContext?: "Demo" | "Wallet snapshot";
   value: string;
   onChange: (
     assetId: string,
@@ -24,7 +27,7 @@ export interface TokenPickerProps {
   purpose: TokenSearchPurpose;
   assets: Asset[];
   prices: Prices;
-  /** Pass only balances from the currently verified, matching wallet snapshot. */
+  /** Mode-specific available balances; callers verify wallet snapshots and reservations. */
   walletBalances?: Record<string, string>;
 }
 
@@ -285,6 +288,9 @@ export function TokenMintAddress({ mint }: { mint: string }) {
 
 export function TokenPicker({
   label,
+  triggerId,
+  holdingsOnly = false,
+  balanceContext,
   value,
   onChange,
   purpose,
@@ -335,9 +341,51 @@ export function TokenPicker({
       ? formatTokenAmount(walletBalances[selected.id], selected.decimals)
       : null;
 
+  const holdingsKey = holdingsOnly
+    ? JSON.stringify([assets, walletBalances, prices])
+    : "";
   useEffect(() => {
     if (!open) return;
     const id = ++sequence.current;
+    if (holdingsOnly) {
+      const tokens = assets
+        .filter((asset) => {
+          const balance = walletBalances?.[asset.id];
+          return (
+            asset.canSell &&
+            asset.mint &&
+            balance &&
+            /^\d+$/.test(balance) &&
+            BigInt(balance) > 0n &&
+            [asset.name, asset.symbol, asset.mint].some((value) =>
+              value.toLowerCase().includes(normalized.toLowerCase()),
+            )
+          );
+        })
+        .map((asset): TokenSearchResult => ({
+          ...asset,
+          network: "solana",
+          canSelect: true,
+          owned: true,
+          balanceAtomic: walletBalances![asset.id],
+          priceUsd: prices[asset.id]?.priceUsd
+            ? Number(prices[asset.id].priceUsd)
+            : undefined,
+          observedAt: prices[asset.id]?.observedAt,
+        }));
+      setState({
+        key,
+        status: "ready",
+        response: {
+          tokens,
+          source: "coingecko",
+          fetchedAt: new Date().toISOString(),
+          hasMore: false,
+          defaultView: "wallet",
+        },
+      });
+      return;
+    }
     const controller = new AbortController();
     setState({ key, status: "loading" });
     page.current = 1;
@@ -368,7 +416,7 @@ export function TokenPicker({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [open, key, normalized, purpose, retry]);
+  }, [open, key, normalized, purpose, retry, holdingsOnly, holdingsKey]);
 
   useEffect(() => {
     if (
@@ -469,29 +517,38 @@ export function TokenPicker({
   }
 
   const status =
-    active.status === "loading"
-      ? "Loading tokens…"
-      : active.status === "error"
-        ? active.message
-        : !active.response.tokens.length
-          ? active.response.defaultView === "wallet"
-            ? "No tokens in this wallet."
-            : "No tokens match your search."
-          : active.response.includesMarketResults
-            ? "Solana tokens"
-            : active.response.defaultView === "wallet"
-              ? active.response.tokens.some((token) => !token.owned)
-                ? "Your tokens and market"
-                : "Your tokens"
-              : active.response.defaultView === "market"
-                ? "Trending on Solana"
-                : "Search results";
+    holdingsOnly && active.status === "ready" && !active.response.tokens.length
+      ? normalized
+        ? "No held tokens match your search."
+        : "No tokens available to sell. Add holdings or refresh your wallet balances."
+      : active.status === "loading"
+        ? "Loading tokens…"
+        : active.status === "error"
+          ? active.message
+          : !active.response.tokens.length
+            ? active.response.defaultView === "wallet"
+              ? "No tokens in this wallet."
+              : "No tokens match your search."
+            : active.response.includesMarketResults
+              ? "Solana tokens"
+              : active.response.defaultView === "wallet"
+                ? active.response.tokens.some((token) => !token.owned)
+                  ? "Your tokens and market"
+                  : "Your tokens"
+                : active.response.defaultView === "market"
+                  ? "Trending on Solana"
+                  : "Search results";
 
+  const displayStatus =
+    holdingsOnly && active.status === "ready" && active.response.tokens.length
+      ? `${balanceContext || "Your"} holdings · available to sell`
+      : status;
   return (
     <div className="token-picker">
       <span className="token-picker-label">{label}</span>
       <button
         type="button"
+        id={triggerId}
         className="token-picker-trigger secondary"
         aria-label={
           selected
@@ -529,7 +586,8 @@ export function TokenPicker({
                 )}
                 {balance !== null && (
                   <small>
-                    Balance {balance} {selected.symbol}
+                    {holdingsOnly ? "Available" : "Balance"} {balance}{" "}
+                    {selected.symbol}
                   </small>
                 )}
               </span>
@@ -584,7 +642,7 @@ export function TokenPicker({
               aria-live="polite"
               aria-atomic="true"
             >
-              {status}
+              {displayStatus}
               {active.status === "ready" &&
                 active.response.tokens.length > 0 && (
                   <span className="token-picker-sr-only">
@@ -743,7 +801,11 @@ export function TokenPicker({
                           ) : finite(token.marketCapRank) ? (
                             <span>Rank #{number(token.marketCapRank, 0)}</span>
                           ) : null}
-                          {held !== null && <span>Balance {held}</span>}
+                          {held !== null && (
+                            <span>
+                              {holdingsOnly ? "Available" : "Balance"} {held}
+                            </span>
+                          )}
                           {!selectable && (
                             <span>{tokenSelectionHint(token, purpose)}</span>
                           )}

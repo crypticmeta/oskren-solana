@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -33,6 +34,10 @@ import {
   type AutomationRuntime,
   type AutomationTrigger,
 } from "@/core/automation";
+import type { Command } from "@/client/use-workspace";
+import type { TokenSearchResult } from "@/client/token-search-types";
+import { availableTradeBalances } from "@/client/trade-balances";
+import { TokenPicker } from "./token-picker";
 import { jsonRequest } from "@/client/use-workspace";
 import {
   detectWallets,
@@ -976,12 +981,28 @@ function ConditionEditor({
   );
 }
 
+function sellSelectionIssue(
+  draft: AutomationFormDraft,
+  balances: Record<string, string>,
+) {
+  return (draft.kind === "sell" ||
+    (draft.kind === "dca" && draft.direction === "sell")) &&
+    !balances[draft.assetId]
+    ? "Trade token: choose a token with an available balance to sell."
+    : null;
+}
+
 export function AutomationPanel({
   state,
   executionMode,
   view,
   refresh,
+  workspaceCommand,
 }: {
+  workspaceCommand?: (
+    value: Command,
+    onSuccess?: (state: AppState) => void,
+  ) => Promise<boolean>;
   state: AppState;
   executionMode: "paper" | "wallet";
   view: "builder" | "plans" | "activity";
@@ -1050,6 +1071,50 @@ export function AutomationPanel({
   const direction = draft.kind === "dca" ? draft.direction : draft.kind;
   const unit = direction === "buy" ? "USDC" : target?.symbol || "tokens";
   const canExit = direction === "buy";
+  const selectionScope = useRef("");
+  selectionScope.current = `${draftKey}:${draftId.current}`;
+  const sellBalances = useMemo(
+    () => availableTradeBalances(state, executionMode),
+    [state, executionMode],
+  );
+  async function selectTradeToken(
+    assetId: string,
+    token?: TokenSearchResult,
+    context?: { signal: AbortSignal },
+  ) {
+    const scope = selectionScope.current;
+    if (activationInFlight.current) return;
+    let next = state;
+    if (!state.assets.some((asset) => asset.id === assetId)) {
+      if (
+        !token?.mint ||
+        !workspaceCommand ||
+        !(await workspaceCommand(
+          { type: "registerToken", mint: token.mint },
+          (saved) => {
+            next = saved;
+          },
+        ))
+      )
+        throw new Error("Token registration failed");
+    }
+    if (
+      context?.signal.aborted ||
+      scope !== selectionScope.current ||
+      scope !== `${draftKey}:${draftId.current}` ||
+      activationInFlight.current
+    )
+      return;
+    const asset = next.assets.find((asset) => asset.id === assetId);
+    if (
+      !asset?.canSell ||
+      !asset.mint ||
+      asset.id === "usd-coin" ||
+      (direction === "sell" && !sellBalances[assetId])
+    )
+      throw new Error("This token is not available for this trade.");
+    patch({ assetId });
+  }
   const targets = state.assets.filter(
     (asset) => asset.canSell && asset.mint && asset.id !== "usd-coin",
   );
@@ -1126,7 +1191,16 @@ export function AutomationPanel({
   function patch(values: Partial<AutomationFormDraft>) {
     if (activationInFlight.current) return;
     clearStepIssue();
-    setDraft((current) => ({ ...current, ...values }));
+    setDraft((current) => {
+      const next = { ...current, ...values };
+      if (
+        (next.kind === "sell" ||
+          (next.kind === "dca" && next.direction === "sell")) &&
+        !sellBalances[next.assetId]
+      )
+        next.assetId = "";
+      return next;
+    });
   }
   function patchGroup(
     slot: ConditionSlot,
@@ -1485,7 +1559,10 @@ export function AutomationPanel({
     if (activationInFlight.current) return;
     clearStepIssue();
     let problem =
-      target > 0 ? automationSetupIssue(currentDraft.current, state, 0) : null;
+      target > 0
+        ? sellSelectionIssue(currentDraft.current, sellBalances) ||
+          automationSetupIssue(currentDraft.current, state, 0)
+        : null;
     let failed: AutomationSetupStep = 0;
     if (!problem && target > 1) {
       problem = automationSetupIssue(currentDraft.current, state, 1);
@@ -1566,7 +1643,9 @@ export function AutomationPanel({
       moveStep((step + 1) as AutomationSetupStep);
       return;
     }
-    const issue = automationSetupIssue(draft, state, 1);
+    const issue =
+      sellSelectionIssue(draft, sellBalances) ||
+      automationSetupIssue(draft, state, 1);
     if (issue) {
       moveStep(2);
       return;
@@ -2115,23 +2194,21 @@ export function AutomationPanel({
                         </select>
                       </label>
                     )}
-                    <label>
-                      Trade token
-                      <select
-                        id={`${formId}-token`}
-                        value={draft.assetId}
-                        onChange={(event) =>
-                          patch({ assetId: event.target.value })
-                        }
-                        required
-                      >
-                        {targets.map((asset) => (
-                          <option value={asset.id} key={asset.id}>
-                            {asset.symbol} · {asset.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                    <TokenPicker
+                      key={`${draftKey}:${draftId.current}:${direction}`}
+                      triggerId={`${formId}-token`}
+                      label="Trade token"
+                      value={draft.assetId}
+                      purpose={direction}
+                      assets={state.assets}
+                      prices={state.prices}
+                      holdingsOnly={direction === "sell"}
+                      balanceContext={
+                        executionMode === "paper" ? "Demo" : "Wallet snapshot"
+                      }
+                      walletBalances={sellBalances}
+                      onChange={selectTradeToken}
+                    />
                     <label>
                       {draft.kind === "dca"
                         ? `Per installment · ${unit}`

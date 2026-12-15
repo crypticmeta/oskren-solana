@@ -28,6 +28,7 @@ A public landing page introduces the product; the app contains Portfolio, Rules,
 - Missing or stale data blocks affected evaluations. Do not imply guaranteed fills or verified funded execution. The vault deployment is verified in docs/strategy-vault-mainnet-deployment-2026-12-15.md; the engineering review is not independent security certification.
 - Preserve light/dark themes, mobile navigation, accessibility, reduced motion and clear recovery states. The Visual editor is the default; Automations remains available. Changes save automatically, and activation always requires an explicit review. Workspace settings are removed.
 - Optional Automations setup uses Trade, Trigger and Review steps with preserved progress, optional naming and advanced controls disclosed on demand. Saved-strategy management belongs in Plans rather than beneath the setup form. Funding and real activation remain paused during this refinement.
+- Both editors reuse the searchable token modal. Buy supports name, symbol and mint discovery with server-confirmed registration. Sell and DCA Sell offer only eligible positive available balances in the selected mode, with amounts shown; Demo balances must never appear as Live wallet funds.
 - Public deployment and social posts require separate user authorization.
 
 ## Brand Commitments

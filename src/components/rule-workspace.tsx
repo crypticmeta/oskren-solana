@@ -78,6 +78,7 @@ export function RuleWorkspace({
           state={state}
           executionMode={executionMode}
           view="builder"
+          workspaceCommand={command}
           refresh={refresh}
         />
       )}
